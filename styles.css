@@ -5,9 +5,9 @@
   --cream: #faf7f0;
   --card: #ffffff;
   --ink: #1d2a27;
-  --muted: #66756f;
+  --muted: #4f6059;
   --gold: #c9a24b;
-  --orange: #d97a16;
+  --orange: #a85a08;
   --border: #e2ddd0;
   --danger: #b3261e;
   --radius: 16px;
@@ -56,7 +56,7 @@ h3 { margin-top: 0; }
 .btn:active { transform: scale(0.98); }
 .btn-primary { background: var(--green); color: #fff; font-weight: 600; }
 .btn-primary:active { background: var(--green-dark); }
-.btn-gold { background: var(--gold); color: #fff; font-weight: 600; }
+.btn-gold { background: var(--gold); color: #241a02; font-weight: 700; }
 .btn-outline { border-color: var(--border); background: var(--card); }
 .btn-soft { background: #efe9db; }
 .btn-ghost { background: transparent; color: var(--green); font-weight: 600; padding: 12px 8px; }
@@ -312,3 +312,33 @@ dialog input[type="number"] {
   .page-scroll { max-height: calc(100dvh - 300px); }
   .library-list { grid-template-columns: 1fr 1fr; }
 }
+
+/* ---------- Accessibilité ---------- */
+:focus-visible {
+  outline: 3px solid var(--green);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+.fs-btn:focus-visible { outline-color: #fff; }
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; }
+}
+
+/* ---------- Onboarding, sauvegarde, pied de page ---------- */
+.onboarding h2 { margin-top: 0; color: var(--green); }
+.onboarding-steps { margin: 0 0 12px; padding-left: 22px; line-height: 1.55; }
+.onboarding-steps li { margin-bottom: 8px; }
+.onboarding-privacy { line-height: 1.55; }
+.backup { margin-top: 20px; }
+.backup h2 { margin-top: 0; color: var(--green); }
+.backup p { line-height: 1.55; color: var(--ink); }
+.backup-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.backup-actions .btn { flex: 1; min-width: 200px; }
+.footer-links {
+  display: flex; gap: 8px 16px; flex-wrap: wrap;
+  justify-content: center; align-items: center;
+}
+.footer-links a { color: var(--green); font-weight: 600; }
+.keyboard-hint { text-align: center; margin: 14px 0 0; }
+#backup-result-text { line-height: 1.55; }
+#backup-result-text ul { padding-left: 20px; }

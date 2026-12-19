@@ -4,7 +4,7 @@
 // cache à la première utilisation.
 // Pour publier une mise à jour : augmenter CACHE_VERSION ci-dessous.
 
-const CACHE_VERSION = 'lppp-v1';
+const CACHE_VERSION = 'lppp-v2'; // v1.0.0 publique
 
 const PRECACHE = [
   './',
@@ -12,6 +12,7 @@ const PRECACHE = [
   './styles.css',
   './app.js',
   './manifest.webmanifest',
+  './privacy.html',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon-maskable-512.png',
@@ -47,14 +48,18 @@ self.addEventListener('fetch', (event) => {
   // Navigation : réseau d'abord (pour recevoir les mises à jour),
   // sinon la page en cache (hors ligne).
   if (request.mode === 'navigate') {
+    const isPrivacy = url.pathname.endsWith('/privacy.html');
     event.respondWith(
       fetch(request)
         .then((response) => {
-          const copy = response.clone();
-          caches.open(CACHE_VERSION).then((cache) => cache.put('./index.html', copy));
+          if (response.ok) {
+            const copy = response.clone();
+            caches.open(CACHE_VERSION).then((cache) =>
+              cache.put(isPrivacy ? './privacy.html' : './index.html', copy));
+          }
           return response;
         })
-        .catch(() => caches.match('./index.html'))
+        .catch(() => caches.match(isPrivacy ? './privacy.html' : './index.html'))
     );
     return;
   }

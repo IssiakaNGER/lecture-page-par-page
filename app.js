@@ -1,4 +1,4 @@
-// Lecture page par page — PWA personnelle, 100 % locale.
+// Lecture page par page — v1.0.0 publique, 100 % locale.
 // Les PDF et la progression vivent dans IndexedDB, sur l'appareil.
 // Aucune donnée n'est envoyée sur le réseau.
 
@@ -105,6 +105,8 @@ const app = {
   fsHideTimer: null,
 };
 
+const APP_VERSION = 'v1.0.0';
+const MAX_PDF_BYTES = 300 * 1024 * 1024; // au-delà, le navigateur risque de refuser le stockage
 const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3];
 const zoom = () => ZOOM_STEPS[app.zoomIndex];
 
@@ -162,7 +164,8 @@ async function renderLibrary() {
 
   const list = $('library-list');
   list.innerHTML = '';
-  $('library-empty').hidden = docs.length > 0;
+  $('library-empty').hidden = true;
+  $('onboarding').hidden = docs.length > 0;
 
   for (const doc of docs) {
     const states = statesByDoc.get(doc.id) || new Map();
@@ -185,8 +188,8 @@ async function renderLibrary() {
           ${resume ? `▶ Reprendre · page ${resume}` : '↺ Relire depuis le début'}
         </button>
         <button class="btn btn-outline" data-action="map">▦ Carte</button>
-        <button class="btn btn-outline btn-icon" data-action="rename" aria-label="Renommer">✎</button>
-        <button class="btn btn-outline btn-icon" data-action="delete" aria-label="Supprimer">🗑</button>
+        <button class="btn btn-outline btn-icon" data-action="rename" aria-label="Renommer ${escapeHtml(doc.title)}">✎</button>
+        <button class="btn btn-outline btn-icon" data-action="delete" aria-label="Supprimer ${escapeHtml(doc.title)}">🗑</button>
       </div>`;
 
     card.querySelector('[data-action="resume"]').addEventListener('click', () =>
@@ -203,20 +206,61 @@ async function renderLibrary() {
   }
 }
 
+function pdfErrorMessage(err, fileName) {
+  const name = err && err.name;
+  const message = String((err && err.message) || '');
+  if (name === 'PasswordException' || /password/i.test(message)) {
+    return `« ${fileName} » est protégé par un mot de passe : ` +
+      'enlève la protection puis réessaie.';
+  }
+  if (name === 'InvalidPDFException' || /invalid pdf|corrupt|missing pdf/i.test(message)) {
+    return `« ${fileName} » n'est pas un PDF lisible (fichier corrompu ou incomplet).`;
+  }
+  if (name === 'QuotaExceededError' || /quota/i.test(message)) {
+    return `Pas assez de place sur l'appareil pour « ${fileName} ». ` +
+      'Libère de l\'espace ou supprime un livre, puis réessaie.';
+  }
+  return `Impossible d'ajouter « ${fileName} ». Réessaie, ou vérifie que le fichier s'ouvre dans un autre lecteur PDF.`;
+}
+
 async function importFiles(fileList) {
-  const files = [...fileList].filter(
+  const all = [...fileList];
+  const files = all.filter(
     (f) => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf'));
+  const ignored = all.length - files.length;
   if (!files.length) {
-    toast('Choisis un fichier PDF.');
+    toast('Choisis un fichier PDF (les autres formats ne sont pas acceptés).', 5000);
     return;
+  }
+  if (ignored > 0) {
+    toast(`${ignored} fichier${ignored > 1 ? 's' : ''} non-PDF ignoré${ignored > 1 ? 's' : ''}.`, 4000);
   }
 
   let imported = 0;
   for (const file of files) {
+    if (file.size === 0) {
+      toast(`« ${file.name} » est vide (0 octet).`, 5000);
+      continue;
+    }
+    if (file.size > MAX_PDF_BYTES) {
+      toast(`« ${file.name} » est trop gros (${Math.round(file.size / 1048576)} Mo, ` +
+        `maximum ${Math.round(MAX_PDF_BYTES / 1048576)} Mo).`, 6000);
+      continue;
+    }
+    // Vérifier la place disponible avant de commencer, pour ne rien casser.
+    if (navigator.storage && navigator.storage.estimate) {
+      const { quota = 0, usage = 0 } = await navigator.storage.estimate().catch(() => ({}));
+      if (quota && file.size > (quota - usage) * 0.95) {
+        toast(`Pas assez de place sur l'appareil pour « ${file.name} » ` +
+          `(${Math.round(file.size / 1048576)} Mo). Libère de l'espace puis réessaie.`, 6000);
+        continue;
+      }
+    }
+    let pdf = null;
     try {
       toast(`Ajout de « ${file.name} »…`, 15000);
       const buffer = await file.arrayBuffer();
-      const pdf = await pdfjsLib.getDocument({
+      pdf = await pdfjsLib.getDocument({
         data: new Uint8Array(buffer.slice(0)),
         cMapUrl: CMAP_URL, cMapPacked: true, standardFontDataUrl: STANDARD_FONT_URL,
       }).promise;
@@ -231,12 +275,13 @@ async function importFiles(fileList) {
         lastPage: 1,
         lastOpenedAt: Date.now(),
       };
-      await pdf.destroy();
       await dbPutDoc(doc);
       imported += 1;
     } catch (err) {
-      console.error(err);
-      toast(`Impossible d'ajouter « ${file.name} » (PDF protégé ou illisible ?).`, 5000);
+      console.warn(err);
+      toast(pdfErrorMessage(err, file.name), 6500);
+    } finally {
+      if (pdf) await pdf.destroy().catch(() => {});
     }
   }
 
@@ -308,8 +353,8 @@ async function openDocument(docId, startPage, { showMap = false } = {}) {
       cMapUrl: CMAP_URL, cMapPacked: true, standardFontDataUrl: STANDARD_FONT_URL,
     }).promise;
   } catch (err) {
-    console.error(err);
-    toast('Impossible d\'ouvrir ce PDF.', 5000);
+    console.warn(err);
+    toast(pdfErrorMessage(err, doc.title), 6500);
     return;
   }
 
@@ -407,17 +452,27 @@ function updateReaderUi() {
   pill.className = `status-pill${state === 'read' ? ' is-read' : state === 'reread' ? ' is-reread' : ''}`;
 
   $('fs-page-label').textContent = `${app.currentPage} / ${app.doc.numPages}`;
+  $('page-canvas').setAttribute('aria-label',
+    `Page ${app.currentPage} sur ${app.doc.numPages} de ${app.doc.title}, ${pageStatusLabel(state)}`);
   $('fs-prev').disabled = app.currentPage <= 1;
   $('fs-next').disabled = app.currentPage >= app.doc.numPages;
 }
 
 async function setPageState(page, state) {
-  if (state) {
-    app.states.set(page, state);
-    await dbPutState(app.doc.id, page, state);
-  } else {
-    app.states.delete(page);
-    await dbDeleteState(app.doc.id, page);
+  const previous = app.states.get(page);
+  try {
+    if (state) {
+      app.states.set(page, state);
+      await dbPutState(app.doc.id, page, state);
+    } else {
+      app.states.delete(page);
+      await dbDeleteState(app.doc.id, page);
+    }
+  } catch (err) {
+    console.error(err);
+    if (previous) app.states.set(page, previous);
+    else app.states.delete(page);
+    toast('Impossible d\'enregistrer : le stockage de l\'appareil est peut-être plein.', 6000);
   }
   updateReaderUi();
 }
@@ -623,6 +678,157 @@ document.addEventListener('fullscreenchange', () => {
   setTimeout(renderCurrentPage, 120);
 });
 
+
+/* ============================================================
+   Sauvegarde et restauration de la progression
+   Format JSON : aucun PDF, seulement titres, nombres de pages,
+   états de pages et dernière page. Réassociation par
+   titre normalisé + nombre de pages.
+   ============================================================ */
+
+const normalizeTitle = (title) => String(title || '')
+  .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  .toLowerCase().replace(/\s+/g, ' ').trim();
+
+async function exportBackup() {
+  const [docs, allStates] = await Promise.all([dbGetAllDocs(), dbGetAllStates()]);
+  if (!docs.length) {
+    toast('Ta bibliothèque est vide : rien à sauvegarder pour l\'instant.', 5000);
+    return;
+  }
+  const statesByDoc = new Map();
+  for (const st of allStates) {
+    if (!statesByDoc.has(st.docId)) statesByDoc.set(st.docId, []);
+    statesByDoc.get(st.docId).push({ page: st.page, state: st.state });
+  }
+  const backup = {
+    app: 'lecture-page-par-page',
+    type: 'progress-backup',
+    version: 1,
+    appVersion: APP_VERSION,
+    exportedAt: new Date().toISOString(),
+    documents: docs.map((doc) => ({
+      title: doc.title,
+      numPages: doc.numPages,
+      lastPage: doc.lastPage || 1,
+      states: (statesByDoc.get(doc.id) || []).sort((a, b) => a.page - b.page),
+    })),
+  };
+  const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  const date = new Date().toISOString().slice(0, 10);
+  link.href = url;
+  link.download = `lecture-page-par-page-sauvegarde-${date}.json`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  toast('Sauvegarde exportée. Garde-la précieusement !');
+}
+
+function showBackupResult(title, html) {
+  $('backup-result-title').textContent = title;
+  $('backup-result-text').innerHTML = html;
+  const dialog = $('dialog-backup');
+  dialog.returnValue = '';
+  dialog.showModal();
+}
+
+async function importBackup(file) {
+  let backup;
+  try {
+    backup = JSON.parse(await file.text());
+  } catch {
+    toast('Ce fichier n\'est pas une sauvegarde valide (JSON illisible).', 6000);
+    return;
+  }
+  if (!backup || backup.app !== 'lecture-page-par-page'
+      || !Array.isArray(backup.documents)) {
+    toast('Ce fichier n\'est pas une sauvegarde de Lecture page par page.', 6000);
+    return;
+  }
+
+  const docs = await dbGetAllDocs();
+  const used = new Set();
+  const restored = [];
+  const missing = [];
+
+  for (const saved of backup.documents) {
+    if (!saved || typeof saved.title !== 'string'
+        || !Number.isInteger(saved.numPages) || !Array.isArray(saved.states)) {
+      continue;
+    }
+    const match = docs.find((doc) => !used.has(doc.id)
+      && doc.numPages === saved.numPages
+      && normalizeTitle(doc.title) === normalizeTitle(saved.title));
+    if (!match) {
+      missing.push(saved);
+      continue;
+    }
+    used.add(match.id);
+    // Remplacer les états existants par ceux de la sauvegarde.
+    await dbDeleteStatesForDoc(match.id);
+    const validStates = saved.states.filter((st) => st
+      && Number.isInteger(st.page) && st.page >= 1 && st.page <= match.numPages
+      && (st.state === 'read' || st.state === 'reread'));
+    for (const st of validStates) {
+      await dbPutState(match.id, st.page, st.state);
+    }
+    if (Number.isInteger(saved.lastPage)) {
+      match.lastPage = Math.min(Math.max(1, saved.lastPage), match.numPages);
+      await dbPutDoc(match);
+    }
+    if (app.doc && app.doc.id === match.id) {
+      app.states = new Map(validStates.map((st) => [st.page, st.state]));
+      updateReaderUi();
+    }
+    restored.push({ title: match.title, count: validStates.length });
+  }
+
+  await renderLibrary();
+
+  let html = '';
+  if (restored.length) {
+    html += '<p>✅ Progression restaurée pour :</p><ul>'
+      + restored.map((r) => `<li><strong>${escapeHtml(r.title)}</strong> — ${r.count} page${r.count > 1 ? 's' : ''} marquée${r.count > 1 ? 's' : ''}</li>`).join('')
+      + '</ul>';
+  }
+  if (missing.length) {
+    html += '<p>📚 Ces livres de la sauvegarde ne sont pas encore dans ta bibliothèque. '
+      + 'Importe d\'abord leur PDF (avec le même titre), puis réimporte la sauvegarde :</p><ul>'
+      + missing.map((m) => `<li><strong>${escapeHtml(m.title)}</strong> (${m.numPages} pages)</li>`).join('')
+      + '</ul>';
+  }
+  if (!restored.length && !missing.length) {
+    html = '<p>La sauvegarde ne contenait aucun livre exploitable.</p>';
+  }
+  showBackupResult('Import de la sauvegarde', html);
+}
+
+async function shareApp() {
+  const url = window.location.href.split('#')[0];
+  const data = {
+    title: 'Lecture page par page',
+    text: 'Un gros livre PDF, une page à la fois : marque tes pages lues et reprends toujours au bon endroit. Gratuit, sans compte, hors ligne.',
+    url,
+  };
+  if (navigator.share) {
+    try {
+      await navigator.share(data);
+      return;
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    toast('Lien copié : partage-le à qui tu veux !');
+  } catch {
+    toast(`Copie ce lien : ${url}`, 8000);
+  }
+}
+
 /* ============================================================
    Installation PWA
    ============================================================ */
@@ -644,7 +850,24 @@ window.addEventListener('appinstalled', () => {
 function initInstallUi() {
   const standalone = window.matchMedia('(display-mode: standalone)').matches
     || window.navigator.standalone === true;
-  if (!standalone && !app.deferredInstall) {
+  if (standalone) return;
+  const ua = navigator.userAgent || '';
+  const isIos = /iPad|iPhone|iPod/.test(ua)
+    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isAndroid = /Android/i.test(ua);
+  const text = $('install-help-text');
+  if (isIos) {
+    text.innerHTML = 'Dans Safari, touche le bouton <strong>Partager</strong> '
+      + 'puis <strong>« Sur l\'écran d\'accueil »</strong>. '
+      + 'Ensuite, l\'application fonctionne même sans connexion.';
+  } else if (!isAndroid) {
+    text.innerHTML = 'Dans Chrome ou Edge, clique sur l\'icône '
+      + '<strong>« Installer »</strong> dans la barre d\'adresse, ou menu '
+      + '<strong>⋮ → Installer Lecture page par page</strong>. '
+      + 'Sur ton téléphone, ouvre cette même adresse dans Chrome (Android) '
+      + 'ou Safari (iPhone).';
+  }
+  if (!app.deferredInstall) {
     // Chrome peut proposer l'installation plus tard ; en attendant,
     // on explique le chemin manuel.
     $('install-help').hidden = false;
@@ -660,6 +883,24 @@ function bindEvents() {
     await importFiles(event.target.files);
     event.target.value = '';
   });
+
+  $('btn-export-backup').addEventListener('click', () => {
+    exportBackup().catch((err) => {
+      console.error(err);
+      toast('L\'export a échoué. Réessaie.', 5000);
+    });
+  });
+  $('backup-input').addEventListener('change', async (event) => {
+    const [file] = event.target.files;
+    event.target.value = '';
+    if (file) {
+      await importBackup(file).catch((err) => {
+        console.error(err);
+        toast('L\'import de la sauvegarde a échoué, ta progression actuelle est intacte.', 6000);
+      });
+    }
+  });
+  $('btn-share').addEventListener('click', shareApp);
 
   $('btn-install').addEventListener('click', async () => {
     if (!app.deferredInstall) return;
@@ -760,9 +1001,22 @@ function bindEvents() {
 
   document.addEventListener('keydown', (event) => {
     if ($('view-reader').hidden) return;
-    if (event.target.matches('input, textarea')) return;
-    if (event.key === 'ArrowRight') goToPage(app.currentPage + 1);
-    if (event.key === 'ArrowLeft') goToPage(app.currentPage - 1);
+    if (event.target.matches('input, textarea, select')) return;
+    if (document.querySelector('dialog[open]')) return;
+    if (event.key === 'ArrowRight') {
+      event.preventDefault();
+      goToPage(app.currentPage + 1);
+    } else if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      goToPage(app.currentPage - 1);
+    } else if (event.key === 'Enter'
+        && !event.target.matches('button, a, label')) {
+      event.preventDefault();
+      markCurrentAsRead();
+    } else if (event.key === 'f' || event.key === 'F') {
+      if (isFullscreenLike()) exitFullscreen();
+      else enterFullscreen();
+    }
   });
 }
 
@@ -771,6 +1025,7 @@ function bindEvents() {
    ============================================================ */
 
 async function init() {
+  $('app-version').textContent = APP_VERSION;
   bindEvents();
   initInstallUi();
   await renderLibrary();
