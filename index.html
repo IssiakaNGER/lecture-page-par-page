@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#075e54">
+  <meta name="description" content="Lis tes gros livres PDF page par page, marque chaque page comme lue et reprends exactement où tu t'étais arrêté. Tout reste sur ton appareil.">
+  <title>Lecture page par page</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+  <!-- ============ BIBLIOTHÈQUE ============ -->
+  <main id="view-library" class="view">
+    <header class="app-header">
+      <div class="app-title">
+        <img src="icons/icon-192.png" alt="" width="44" height="44">
+        <div>
+          <h1>Lecture page par page</h1>
+          <p>Un gros livre, une page à la fois.</p>
+        </div>
+      </div>
+      <button id="btn-install" class="btn btn-gold" hidden>Installer l'application</button>
+    </header>
+
+    <section id="install-help" class="card install-help" hidden>
+      <h2>Installer sur ton téléphone</h2>
+      <p>Dans Chrome Android, touche le menu <strong>⋮</strong> puis
+         <strong>« Installer l'application »</strong> ou
+         <strong>« Ajouter à l'écran d'accueil »</strong>.
+         Ensuite, l'application fonctionne même sans connexion.</p>
+    </section>
+
+    <div class="library-actions">
+      <label class="btn btn-primary btn-big" for="file-input">＋ Ajouter un PDF</label>
+      <input id="file-input" type="file" accept="application/pdf,.pdf" multiple hidden>
+      <p class="hint">PDF texte ou scanné en image. Tes livres restent sur cet appareil, rien n'est envoyé sur Internet.</p>
+    </div>
+
+    <p id="library-empty" class="empty" hidden>
+      Ta bibliothèque est vide pour l'instant.<br>
+      Ajoute un premier PDF, par exemple ton Tafsir, et lis-en juste une page.
+    </p>
+
+    <section id="library-list" class="library-list" aria-live="polite"></section>
+
+    <footer class="app-footer">
+      <p id="storage-note">Progression sauvegardée automatiquement sur cet appareil.</p>
+    </footer>
+  </main>
+
+  <!-- ============ LECTEUR ============ -->
+  <main id="view-reader" class="view" hidden>
+    <header class="reader-header">
+      <button id="btn-back-library" class="btn btn-ghost">‹ Bibliothèque</button>
+      <h2 id="reader-title" class="reader-title"></h2>
+      <button id="btn-open-map" class="btn btn-ghost">▦ Carte</button>
+    </header>
+
+    <div class="session-row" id="session-row">
+      <span class="session-label">Petite session :</span>
+      <button class="chip" data-session="1">1 page</button>
+      <button class="chip" data-session="3">3 pages</button>
+      <button class="chip" data-session="5">5 pages</button>
+      <span id="session-progress" class="session-progress" hidden></span>
+      <button id="btn-session-cancel" class="chip chip-cancel" hidden aria-label="Arrêter la session">✕</button>
+    </div>
+
+    <div id="reader-stage" class="reader-stage">
+      <div id="page-scroll" class="page-scroll">
+        <canvas id="page-canvas" aria-label="Page du document"></canvas>
+        <p id="page-loading" class="page-loading" hidden>Chargement de la page…</p>
+      </div>
+
+      <!-- Contrôles flottants du plein écran -->
+      <div id="fs-controls" class="fs-controls" hidden>
+        <div class="fs-bar fs-bar-top">
+          <button id="fs-exit" class="fs-btn">✕ Quitter</button>
+          <span id="fs-page-label" class="fs-page-label"></span>
+          <span class="fs-zoom">
+            <button id="fs-zoom-out" class="fs-btn" aria-label="Réduire">−</button>
+            <button id="fs-zoom-in" class="fs-btn" aria-label="Agrandir">＋</button>
+          </span>
+        </div>
+        <div class="fs-bar fs-bar-bottom">
+          <button id="fs-prev" class="fs-btn" aria-label="Page précédente">‹</button>
+          <button id="fs-mark-read" class="fs-btn fs-btn-primary">✓ Marquer comme lue</button>
+          <button id="fs-next" class="fs-btn" aria-label="Page suivante">›</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="reader-controls" id="reader-controls">
+      <div class="nav-row">
+        <button id="btn-prev" class="btn btn-round" aria-label="Page précédente">‹</button>
+        <form id="goto-form" class="goto-form">
+          <label for="goto-input">Page</label>
+          <input id="goto-input" type="number" inputmode="numeric" min="1" step="1">
+          <span id="goto-total"></span>
+          <button type="submit" class="btn btn-soft">Aller</button>
+        </form>
+        <button id="btn-next" class="btn btn-round" aria-label="Page suivante">›</button>
+      </div>
+
+      <div class="status-row">
+        <span id="page-status" class="status-pill"></span>
+        <span class="zoom-controls">
+          <button id="btn-zoom-out" class="btn btn-round" aria-label="Réduire">−</button>
+          <span id="zoom-label">100&nbsp;%</span>
+          <button id="btn-zoom-in" class="btn btn-round" aria-label="Agrandir">＋</button>
+        </span>
+        <button id="btn-fullscreen" class="btn btn-soft">⛶ Plein écran</button>
+      </div>
+
+      <div class="action-bar">
+        <button id="btn-mark-read" class="btn btn-primary btn-huge">✓ Marquer comme lue</button>
+        <div class="action-row">
+          <button id="btn-unmark" class="btn btn-outline">↩ Démarquer</button>
+          <button id="btn-reread" class="btn btn-outline">🔖 À relire</button>
+          <button id="btn-range" class="btn btn-outline">Plage…</button>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- ============ CARTE DU LIVRE ============ -->
+  <main id="view-map" class="view" hidden>
+    <header class="reader-header">
+      <button id="btn-map-back" class="btn btn-ghost">‹ Lecture</button>
+      <h2 id="map-title" class="reader-title"></h2>
+      <span class="header-spacer"></span>
+    </header>
+
+    <div class="map-summary">
+      <span class="legend"><span class="dot dot-read"></span> Lues (<span id="count-read">0</span>)</span>
+      <span class="legend"><span class="dot dot-reread"></span> À relire (<span id="count-reread">0</span>)</span>
+      <span class="legend"><span class="dot dot-unread"></span> À lire (<span id="count-unread">0</span>)</span>
+      <button id="btn-map-resume" class="btn btn-primary">Reprendre</button>
+    </div>
+
+    <section id="map-groups" class="map-groups"></section>
+  </main>
+
+  <!-- ============ DIALOGUES ============ -->
+  <dialog id="dialog-rename">
+    <form method="dialog" id="rename-form">
+      <h3>Renommer le document</h3>
+      <input id="rename-input" type="text" autocomplete="off">
+      <div class="dialog-actions">
+        <button value="cancel" class="btn btn-outline" formnovalidate>Annuler</button>
+        <button value="ok" class="btn btn-primary">Enregistrer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dialog-delete">
+    <form method="dialog">
+      <h3>Supprimer ce document ?</h3>
+      <p id="delete-text"></p>
+      <p class="hint">Le PDF et sa progression seront effacés de cet appareil.</p>
+      <div class="dialog-actions">
+        <button value="cancel" class="btn btn-outline">Annuler</button>
+        <button value="ok" class="btn btn-danger">Supprimer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dialog-range">
+    <form method="dialog" id="range-form">
+      <h3>Marquer une plage de pages</h3>
+      <p class="hint">Utile pour restaurer une progression déjà faite ailleurs,
+         par exemple les pages 1 à 18.</p>
+      <div class="range-inputs">
+        <label>De la page <input id="range-from" type="number" inputmode="numeric" min="1" step="1"></label>
+        <label>à la page <input id="range-to" type="number" inputmode="numeric" min="1" step="1"></label>
+      </div>
+      <div class="dialog-actions dialog-actions-col">
+        <button value="read" class="btn btn-primary">✓ Marquer comme lues</button>
+        <button value="unread" class="btn btn-outline">Démarquer la plage</button>
+        <button value="cancel" class="btn btn-ghost" formnovalidate>Annuler</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dialog-session">
+    <form method="dialog">
+      <h3>Session terminée 🎉</h3>
+      <p id="session-summary-text"></p>
+      <div class="dialog-actions dialog-actions-col">
+        <button value="continue" class="btn btn-primary">Continuer à lire</button>
+        <button value="map" class="btn btn-outline">Voir la carte du livre</button>
+        <button value="library" class="btn btn-ghost">Retour à la bibliothèque</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
