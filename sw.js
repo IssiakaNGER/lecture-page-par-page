@@ -4,7 +4,7 @@
 // cache à la première utilisation.
 // Pour publier une mise à jour : augmenter CACHE_VERSION ci-dessous.
 
-const CACHE_VERSION = 'lppp-v2'; // v1.0.0 publique
+const CACHE_VERSION = 'lppp-v3'; // v1.1.0 publique
 
 const PRECACHE = [
   './',
@@ -16,6 +16,8 @@ const PRECACHE = [
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon-maskable-512.png',
+  './icons/apple-touch-icon.png',
+  './icons/favicon.ico',
   './vendor/pdf.min.mjs',
   './vendor/pdf.worker.min.mjs',
 ];

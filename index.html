@@ -19,8 +19,9 @@
   <meta name="twitter:description" content="Un gros livre PDF, une page à la fois. Marque, reprends, avance — hors ligne et sans compte.">
   <meta name="twitter:image" content="https://issiakanger.github.io/lecture-page-par-page/icons/icon-512.png">
   <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/favicon.ico" sizes="16x16 32x32 48x48 64x64">
   <link rel="icon" href="icons/icon-192.png" type="image/png">
-  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -91,7 +92,7 @@
     <footer class="app-footer">
       <p id="storage-note">Progression sauvegardée automatiquement sur cet appareil.</p>
       <p class="footer-links">
-        <span>Lecture page par page · <span id="app-version">v1.0.0</span></span>
+        <span>Lecture page par page · <span id="app-version">v1.1.0</span></span>
         <a href="privacy.html">Confidentialité</a>
         <a href="https://github.com/IssiakaNGER/lecture-page-par-page/issues" target="_blank" rel="noopener">Donner un retour</a>
         <a href="https://github.com/IssiakaNGER/lecture-page-par-page" target="_blank" rel="noopener">Code source (open source, MIT)</a>
@@ -256,6 +257,12 @@
   </dialog>
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <div id="update-toast" class="update-toast" role="status" hidden>
+    <span>✨ Nouvelle version disponible</span>
+    <button id="btn-update-reload" class="btn btn-gold" type="button">Recharger</button>
+    <button id="btn-update-dismiss" class="btn btn-ghost update-dismiss" type="button" aria-label="Plus tard">✕</button>
+  </div>
 
   <script type="module" src="app.js"></script>
 </body>

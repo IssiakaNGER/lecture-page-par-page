@@ -37,6 +37,21 @@ la marques comme **lue**, et l'application te ramène toujours à la
 - **Hors ligne complet** après la première visite, **aucun compte**,
   aucune publicité, aucun suivi.
 
+## Nouveautés v1.1.0
+
+- **Nouveau logo** : livre ouvert et marque-page doré, plus lisible
+  sur l'écran d'accueil.
+- **Zoom plus agréable** : en passant à la page suivante (ou
+  précédente), on arrive en haut de la page, zoom conservé.
+- **Sessions plus justes** : pas de session impossible sur un livre
+  terminé, objectif plafonné aux pages restantes, et session de
+  relecture quand il ne reste que des pages « à relire ».
+- **Fiabilité** : si un enregistrement échoue (stockage plein), la
+  progression n'avance pas faussement ; l'import d'une sauvegarde est
+  atomique — en cas d'échec, l'ancienne progression reste intacte.
+- **Avis de mise à jour** discret quand une nouvelle version est
+  prête, avec bouton pour recharger sans perdre sa place.
+
 ## Installer
 
 - **Android (Chrome)** : ouvre
@@ -95,7 +110,7 @@ Structure :
 ├── app.js                # IndexedDB, lecteur PDF.js, sessions, sauvegarde
 ├── manifest.webmanifest  # identité de l'application installable
 ├── sw.js                 # service worker (hors ligne, cache versionné)
-├── icons/                # icônes 192, 512 et maskable
+├── icons/                # icônes 192, 512, maskable, apple-touch, favicon
 ├── screenshots/          # captures pour le README et le manifeste
 └── vendor/               # PDF.js 4.10.38 en local (aucun CDN)
 ```

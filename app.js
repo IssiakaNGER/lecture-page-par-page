@@ -1,4 +1,4 @@
-// Lecture page par page — v1.0.0 publique, 100 % locale.
+// Lecture page par page — v1.1.0 publique, 100 % locale.
 // Les PDF et la progression vivent dans IndexedDB, sur l'appareil.
 // Aucune donnée n'est envoyée sur le réseau.
 
@@ -72,18 +72,76 @@ const dbPutState = (docId, page, state) =>
 const dbDeleteState = (docId, page) =>
   idb('pageStates', 'readwrite', (s) => s.delete([docId, page]));
 
+// Transaction multi-magasins : tout réussit ou tout est annulé
+// (rollback IndexedDB), jamais d'état intermédiaire.
+function idbTx(storeNames, mode, run) {
+  return openDb().then((db) => new Promise((resolve, reject) => {
+    const tx = db.transaction(storeNames, mode);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.__lpppError || tx.error
+      || new Error('Transaction IndexedDB échouée'));
+    tx.onabort = () => reject(tx.__lpppError || tx.error
+      || new Error('Transaction IndexedDB annulée'));
+    try {
+      run(tx);
+    } catch (err) {
+      tx.__lpppError = err;
+      try { tx.abort(); } catch { /* déjà terminée */ }
+      reject(err);
+    }
+  }));
+}
+
 async function dbDeleteStatesForDoc(docId) {
-  const states = await dbGetStates(docId);
-  await Promise.all(states.map((st) => dbDeleteState(docId, st.page)));
+  await idbTx(['pageStates'], 'readwrite', (tx) => {
+    const store = tx.objectStore('pageStates');
+    const req = store.index('byDoc').getAllKeys(docId);
+    req.onsuccess = () => {
+      try {
+        for (const key of req.result) store.delete(key);
+      } catch (err) {
+        // Annuler : rollback complet, onabort rejettera la promesse.
+        tx.__lpppError = err;
+        try { tx.abort(); } catch { /* déjà terminée */ }
+      }
+    };
+  });
+}
+
+// Remplace atomiquement la progression d'un livre (restauration de
+// sauvegarde) : suppression des anciens états, écriture des nouveaux
+// et dernière page dans UNE transaction. En cas d'échec, l'ancienne
+// progression reste intacte.
+async function dbReplaceDocProgress(doc, validStates) {
+  await idbTx(['documents', 'pageStates'], 'readwrite', (tx) => {
+    const statesStore = tx.objectStore('pageStates');
+    const req = statesStore.index('byDoc').getAllKeys(doc.id);
+    req.onsuccess = () => {
+      try {
+        for (const key of req.result) statesStore.delete(key);
+        for (const st of validStates) {
+          statesStore.put({ docId: doc.id, page: st.page, state: st.state });
+        }
+        tx.objectStore('documents').put(doc);
+      } catch (err) {
+        // Annuler : rollback complet, onabort rejettera la promesse.
+        tx.__lpppError = err;
+        try { tx.abort(); } catch { /* déjà terminée */ }
+      }
+    };
+  });
 }
 
 async function dbPutStatesRange(docId, from, to, state) {
-  // state === null : démarquer la plage
-  const jobs = [];
-  for (let page = from; page <= to; page += 1) {
-    jobs.push(state ? dbPutState(docId, page, state) : dbDeleteState(docId, page));
-  }
-  await Promise.all(jobs);
+  // state === null : démarquer la plage. Une seule transaction :
+  // la plage entière est appliquée ou rien ne l'est.
+  await idbTx(['pageStates'], 'readwrite', (tx) => {
+    const store = tx.objectStore('pageStates');
+    for (let page = from; page <= to; page += 1) {
+      if (state) store.put({ docId, page, state });
+      else store.delete([docId, page]);
+    }
+  });
 }
 
 /* ============================================================
@@ -98,14 +156,15 @@ const app = {
   states: new Map(),    // page -> 'read' | 'reread'
   currentPage: 1,
   zoomIndex: 2,         // voir ZOOM_STEPS
-  session: null,        // { target, done } ou null
+  session: null,        // { target, done, requested } ou null
+  marking: false,       // anti double-appui sur « Marquer comme lue »
   renderTask: null,
   renderToken: 0,
   deferredInstall: null,
   fsHideTimer: null,
 };
 
-const APP_VERSION = 'v1.0.0';
+const APP_VERSION = 'v1.1.0';
 const MAX_PDF_BYTES = 300 * 1024 * 1024; // au-delà, le navigateur risque de refuser le stockage
 const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3];
 const zoom = () => ZOOM_STEPS[app.zoomIndex];
@@ -377,7 +436,8 @@ async function openDocument(docId, startPage, { showMap = false } = {}) {
     showView('map');
   } else {
     showView('reader');
-    await renderCurrentPage();
+    // La vue vient d'apparaître : repartir en haut de la page.
+    await renderCurrentPage({ resetScroll: true });
   }
   toast(`« ${doc.title} » — page ${app.currentPage} sur ${doc.numPages}.`, 2200);
 }
@@ -388,19 +448,34 @@ async function goToPage(page) {
   app.doc.lastPage = app.currentPage;
   dbPutDoc(app.doc).catch(() => {});
   updateReaderUi();
-  await renderCurrentPage();
+  // Tout changement de page repart en haut de la page (zoom conservé).
+  await renderCurrentPage({ resetScroll: true });
 }
 
-async function renderCurrentPage() {
+async function renderCurrentPage({ resetScroll = false } = {}) {
   if (!app.pdf || !app.doc) return;
   const token = ++app.renderToken;
   const canvas = $('page-canvas');
   const scroll = $('page-scroll');
   const loading = $('page-loading');
 
+  // Position relative avant re-rendu (zoom, redimensionnement) :
+  // on la restaure proportionnellement pour ne pas perdre sa ligne.
+  const keepRatio = !resetScroll && scroll.scrollHeight > 0
+    ? (scroll.scrollTop + scroll.clientHeight / 2) / scroll.scrollHeight
+    : null;
+  const keepRatioX = !resetScroll && scroll.scrollWidth > 0
+    ? (scroll.scrollLeft + scroll.clientWidth / 2) / scroll.scrollWidth
+    : null;
+
+  // Navigation rapide : annuler le rendu en cours et attendre son
+  // arrêt avant de réutiliser le canvas, sinon page fantôme.
   if (app.renderTask) {
-    app.renderTask.cancel();
+    const previousTask = app.renderTask;
     app.renderTask = null;
+    previousTask.cancel();
+    await previousTask.promise.catch(() => {});
+    if (token !== app.renderToken) return; // un rendu plus récent a pris la main
   }
 
   try {
@@ -420,12 +495,29 @@ async function renderCurrentPage() {
     canvas.style.height = `${Math.floor(cssWidth * (baseViewport.height / baseViewport.width))}px`;
     loading.hidden = true;
 
+    if (resetScroll) {
+      // Nouvelle page : haut de la page, centrée horizontalement.
+      scroll.scrollTop = 0;
+      scroll.scrollLeft = Math.max(0, (scroll.scrollWidth - scroll.clientWidth) / 2);
+    } else if (keepRatio !== null) {
+      scroll.scrollTop = Math.max(0,
+        keepRatio * scroll.scrollHeight - scroll.clientHeight / 2);
+      if (keepRatioX !== null) {
+        scroll.scrollLeft = Math.max(0,
+          keepRatioX * scroll.scrollWidth - scroll.clientWidth / 2);
+      }
+    }
+
     const ctx = canvas.getContext('2d');
     app.renderTask = page.render({ canvasContext: ctx, viewport });
     await app.renderTask.promise;
-    if (token === app.renderToken) app.renderTask = null;
+    if (token === app.renderToken) {
+      app.renderTask = null;
+      if (resetScroll) scroll.scrollTop = 0;
+    }
   } catch (err) {
     if (err && err.name === 'RenderingCancelledException') return;
+    if (token !== app.renderToken) return;
     console.error(err);
     loading.hidden = false;
     loading.textContent = 'Cette page n\'a pas pu s\'afficher.';
@@ -458,29 +550,43 @@ function updateReaderUi() {
   $('fs-next').disabled = app.currentPage >= app.doc.numPages;
 }
 
+// Écrit d'abord en base, puis en mémoire. Retourne true seulement
+// si l'enregistrement a réellement réussi : les appelants ne doivent
+// ni compter la page ni avancer en cas d'échec.
 async function setPageState(page, state) {
-  const previous = app.states.get(page);
   try {
     if (state) {
-      app.states.set(page, state);
       await dbPutState(app.doc.id, page, state);
+      app.states.set(page, state);
     } else {
-      app.states.delete(page);
       await dbDeleteState(app.doc.id, page);
+      app.states.delete(page);
     }
   } catch (err) {
     console.error(err);
-    if (previous) app.states.set(page, previous);
-    else app.states.delete(page);
-    toast('Impossible d\'enregistrer : le stockage de l\'appareil est peut-être plein.', 6000);
+    toast('Impossible d\'enregistrer : le stockage de l\'appareil est peut-être plein. '
+      + 'Ta progression précédente est intacte.', 6000);
+    updateReaderUi();
+    return false;
   }
   updateReaderUi();
+  return true;
 }
 
 async function markCurrentAsRead() {
-  if (!app.doc) return;
+  if (!app.doc || app.marking) return;
+  app.marking = true;
+  try {
+    await markCurrentAsReadInner();
+  } finally {
+    app.marking = false;
+  }
+}
+
+async function markCurrentAsReadInner() {
   const wasRead = app.states.get(app.currentPage) === 'read';
-  await setPageState(app.currentPage, 'read');
+  const saved = await setPageState(app.currentPage, 'read');
+  if (!saved) return; // ni comptage de session, ni avance de page
 
   if (app.session && !wasRead) {
     app.session.done += 1;
@@ -528,7 +634,8 @@ function updateSessionUi() {
   const cancel = $('btn-session-cancel');
   document.querySelectorAll('[data-session]').forEach((chip) => {
     chip.classList.toggle('active',
-      Boolean(app.session) && Number(chip.dataset.session) === app.session.target);
+      Boolean(app.session)
+      && Number(chip.dataset.session) === (app.session.requested || app.session.target));
   });
   if (app.session) {
     progress.hidden = false;
@@ -540,15 +647,37 @@ function updateSessionUi() {
   }
 }
 
-async function startSession(target) {
+async function startSession(requested) {
   if (!app.doc) return;
-  app.session = { target, done: 0 };
+  const { read, reread } = countStates(app.states);
+  const unread = app.doc.numPages - read - reread;
+  const remaining = unread + reread; // pages pouvant encore être marquées lues
+
+  if (remaining === 0) {
+    app.session = null;
+    updateSessionUi();
+    toast('Livre terminé 🎉 Toutes les pages sont lues. '
+      + 'Marque une page « À relire » si tu veux la revoir.', 5500);
+    return;
+  }
+
+  const target = Math.min(requested, remaining);
+  app.session = { target, done: 0, requested };
   updateSessionUi();
   const resume = firstUnreadPage(app.doc.numPages, app.states);
   if (resume && resume !== app.currentPage) {
     await goToPage(resume);
   }
-  toast(`Petite session de ${target} page${target > 1 ? 's' : ''}. Bonne lecture !`);
+
+  if (unread === 0 && reread > 0) {
+    toast(`Session de relecture : ${target} page${target > 1 ? 's' : ''} `
+      + `« à relire ». Bonne relecture !`, 5000);
+  } else if (target < requested) {
+    toast(`Il ne reste que ${remaining} page${remaining > 1 ? 's' : ''} : `
+      + `session de ${target} page${target > 1 ? 's' : ''}. Bonne lecture !`, 5000);
+  } else {
+    toast(`Petite session de ${target} page${target > 1 ? 's' : ''}. Bonne lecture !`);
+  }
 }
 
 function markRangeDialog() {
@@ -568,7 +697,14 @@ function markRangeDialog() {
     let end = Math.min(Math.max(1, Number(to.value) || start), app.doc.numPages);
     if (end < start) [start, end] = [end, start];
     const state = dialog.returnValue === 'read' ? 'read' : null;
-    await dbPutStatesRange(app.doc.id, start, end, state);
+    try {
+      await dbPutStatesRange(app.doc.id, start, end, state);
+    } catch (err) {
+      console.error(err);
+      toast('Impossible d\'enregistrer la plage : le stockage de l\'appareil '
+        + 'est peut-être plein. Ta progression précédente est intacte.', 6000);
+      return;
+    }
     for (let page = start; page <= end; page += 1) {
       if (state) app.states.set(page, state);
       else app.states.delete(page);
@@ -656,7 +792,7 @@ async function enterFullscreen() {
   }
   showFsControls();
   // Laisser le navigateur appliquer la nouvelle taille, puis re-rendre.
-  setTimeout(renderCurrentPage, 120);
+  setTimeout(() => renderCurrentPage(), 120);
 }
 
 async function exitFullscreen() {
@@ -666,7 +802,7 @@ async function exitFullscreen() {
   if (isNativeFullscreen()) {
     await document.exitFullscreen().catch(() => {});
   }
-  setTimeout(renderCurrentPage, 120);
+  setTimeout(() => renderCurrentPage(), 120);
 }
 
 document.addEventListener('fullscreenchange', () => {
@@ -675,7 +811,7 @@ document.addEventListener('fullscreenchange', () => {
   } else if (!isImmersive()) {
     $('fs-controls').hidden = true;
   }
-  setTimeout(renderCurrentPage, 120);
+  setTimeout(() => renderCurrentPage(), 120);
 });
 
 
@@ -753,6 +889,7 @@ async function importBackup(file) {
   const used = new Set();
   const restored = [];
   const missing = [];
+  const failed = [];
 
   for (const saved of backup.documents) {
     if (!saved || typeof saved.title !== 'string'
@@ -767,19 +904,37 @@ async function importBackup(file) {
       continue;
     }
     used.add(match.id);
-    // Remplacer les états existants par ceux de la sauvegarde.
-    await dbDeleteStatesForDoc(match.id);
-    const validStates = saved.states.filter((st) => st
-      && Number.isInteger(st.page) && st.page >= 1 && st.page <= match.numPages
-      && (st.state === 'read' || st.state === 'reread'));
-    for (const st of validStates) {
-      await dbPutState(match.id, st.page, st.state);
+
+    // 1) Valider et dédupliquer TOUS les états avant de toucher
+    //    à quoi que ce soit (dernière occurrence gagne).
+    const byPage = new Map();
+    for (const st of saved.states) {
+      if (st && Number.isInteger(st.page)
+          && st.page >= 1 && st.page <= match.numPages
+          && (st.state === 'read' || st.state === 'reread')) {
+        byPage.set(st.page, st.state);
+      }
     }
+    const validStates = [...byPage.entries()]
+      .map(([page, state]) => ({ page, state }))
+      .sort((a, b) => a.page - b.page);
+    const updatedDoc = { ...match };
     if (Number.isInteger(saved.lastPage)) {
-      match.lastPage = Math.min(Math.max(1, saved.lastPage), match.numPages);
-      await dbPutDoc(match);
+      updatedDoc.lastPage = Math.min(Math.max(1, saved.lastPage), match.numPages);
     }
+
+    // 2) Remplacement atomique en une transaction : en cas d'échec,
+    //    l'ancienne progression de ce livre reste réellement intacte.
+    try {
+      await dbReplaceDocProgress(updatedDoc, validStates);
+    } catch (err) {
+      console.error(err);
+      failed.push({ title: match.title });
+      continue;
+    }
+    Object.assign(match, updatedDoc);
     if (app.doc && app.doc.id === match.id) {
+      app.doc.lastPage = updatedDoc.lastPage;
       app.states = new Map(validStates.map((st) => [st.page, st.state]));
       updateReaderUi();
     }
@@ -794,13 +949,20 @@ async function importBackup(file) {
       + restored.map((r) => `<li><strong>${escapeHtml(r.title)}</strong> — ${r.count} page${r.count > 1 ? 's' : ''} marquée${r.count > 1 ? 's' : ''}</li>`).join('')
       + '</ul>';
   }
+  if (failed.length) {
+    html += '<p>⚠️ La restauration a échoué pour ces livres '
+      + '(stockage peut-être plein) — leur progression actuelle est '
+      + 'restée intacte. Libère de l\'espace puis réimporte la sauvegarde :</p><ul>'
+      + failed.map((f) => `<li><strong>${escapeHtml(f.title)}</strong></li>`).join('')
+      + '</ul>';
+  }
   if (missing.length) {
     html += '<p>📚 Ces livres de la sauvegarde ne sont pas encore dans ta bibliothèque. '
       + 'Importe d\'abord leur PDF (avec le même titre), puis réimporte la sauvegarde :</p><ul>'
       + missing.map((m) => `<li><strong>${escapeHtml(m.title)}</strong> (${m.numPages} pages)</li>`).join('')
       + '</ul>';
   }
-  if (!restored.length && !missing.length) {
+  if (!restored.length && !missing.length && !failed.length) {
     html = '<p>La sauvegarde ne contenait aucun livre exploitable.</p>';
   }
   showBackupResult('Import de la sauvegarde', html);
@@ -896,7 +1058,7 @@ function bindEvents() {
     if (file) {
       await importBackup(file).catch((err) => {
         console.error(err);
-        toast('L\'import de la sauvegarde a échoué, ta progression actuelle est intacte.', 6000);
+        toast('L\'import de la sauvegarde a échoué. Réessaie, ou vérifie le fichier.', 6000);
       });
     }
   });
@@ -968,12 +1130,14 @@ function bindEvents() {
     if (isFullscreenLike()) showFsControls();
   });
   $('btn-unmark').addEventListener('click', async () => {
-    await setPageState(app.currentPage, null);
-    toast(`Page ${app.currentPage} démarquée.`);
+    if (await setPageState(app.currentPage, null)) {
+      toast(`Page ${app.currentPage} démarquée.`);
+    }
   });
   $('btn-reread').addEventListener('click', async () => {
-    await setPageState(app.currentPage, 'reread');
-    toast(`Page ${app.currentPage} mise « à relire ».`);
+    if (await setPageState(app.currentPage, 'reread')) {
+      toast(`Page ${app.currentPage} mise « à relire ».`);
+    }
   });
   $('btn-range').addEventListener('click', markRangeDialog);
 
@@ -1031,6 +1195,20 @@ async function init() {
   await renderLibrary();
 
   if ('serviceWorker' in navigator) {
+    // Avis de mise à jour : si un nouveau service worker prend la
+    // main alors qu'un ancien contrôlait déjà la page, proposer de
+    // recharger (la progression, dans IndexedDB, n'est pas touchée).
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    let updateShown = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || updateShown) return;
+      updateShown = true;
+      $('update-toast').hidden = false;
+    });
+    $('btn-update-reload').addEventListener('click', () => window.location.reload());
+    $('btn-update-dismiss').addEventListener('click', () => {
+      $('update-toast').hidden = true;
+    });
     try {
       await navigator.serviceWorker.register('sw.js');
     } catch (err) {
