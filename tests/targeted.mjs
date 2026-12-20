@@ -944,6 +944,116 @@ const idbDocs=(page)=>page.evaluate(()=>new Promise((res,rej)=>{
 }
 
 
+// ===== Contexte 12 : lecteur compact v1.4.4 (géométrie) =====
+{
+  const ctx=await browser.createBrowserContext(); const {page,errors}=await newPage(ctx);
+  await page.goto(BASE,{waitUntil:'networkidle0'});
+  const input=await page.$('#file-input');
+  await input.uploadFile('tests/fixtures/livre-a.pdf');
+  await page.waitForFunction(()=>document.querySelectorAll('.doc-card').length===1);
+  await page.click('[data-action="resume"]');
+  await page.waitForFunction(()=>!document.querySelector('#view-reader').hidden);
+  await sleep(800);
+  const measure=()=>page.evaluate(()=>{
+    const h=s=>Math.round(document.querySelector(s).getBoundingClientRect().height);
+    const top=s=>Math.round(document.querySelector(s).getBoundingClientRect().top);
+    const targets=[...document.querySelectorAll('#view-reader button, #view-reader input')]
+      .map(e=>e.getBoundingClientRect()).filter(b=>b.width>0&&b.height>0);
+    return {
+      tools:h('.reader-tools'), pageH:h('#page-scroll'),
+      pageBar:h('.page-bar'), action:h('.action-bar'),
+      overflow:document.documentElement.scrollWidth-window.innerWidth,
+      minTarget:Math.min(...targets.map(b=>Math.round(b.height))),
+      sessionTop:top('.options-row .session-segmented'),
+      themeTop:top('.options-row .theme-segmented'),
+      labelDisplay:getComputedStyle(document.querySelector('.options-label')).display,
+      themeNameDisplay:getComputedStyle(document.querySelector('.options-row .theme-name')).display,
+      themeAria:[...document.querySelectorAll('.options-row [data-theme-choice]')]
+        .map(b=>b.getAttribute('aria-label')),
+      labels:[...document.querySelectorAll('.options-label')]
+        .map(e=>({t:e.textContent,w:Math.round(e.getBoundingClientRect().width)})),
+      names:[...document.querySelectorAll('.options-row .theme-name')]
+        .map(e=>({t:e.textContent.trim(),w:Math.round(e.getBoundingClientRect().width)})),
+    };
+  });
+  // 390×844 révisé (libellés visibles) : outils 217 -> ~179 px, page 284 -> ~348 px
+  let m=await measure(); console.log('compact 390:',JSON.stringify(m));
+  check('v1.4.4 outils compacts 390px (≤190, avant 217)',m.tools<=190,String(m.tools));
+  check('v1.4.4 page visible agrandie 390px (≥335, avant 284)',m.pageH>=335,String(m.pageH));
+  check('v1.4.4 session puis affichage en deux rangées 390px',
+    m.themeTop>m.sessionTop+30,`${m.sessionTop}/${m.themeTop}`);
+  check('v1.4.4 libellés et noms de thèmes visibles mobile',
+    m.labelDisplay!=='none'&&m.themeNameDisplay!=='none'
+    &&m.labels.map(l=>l.t).join('|')==='Petite session|Affichage'
+    &&m.labels.every(l=>l.w>0)
+    &&m.names.map(n=>n.t).join('|')==='Clair|Sépia|Nuit'
+    &&m.names.every(n=>n.w>0)
+    &&m.themeAria.join('|')==='Affichage clair|Affichage sépia|Affichage nuit',
+    JSON.stringify(m));
+  check('v1.4.4 cibles ≥44px et aucun débordement 390px',
+    m.minTarget>=44&&m.overflow<=0,JSON.stringify(m));
+  // 360×800 révisé : outils 334 -> ~179 px, page 240 -> ~304 px
+  await page.setViewport({width:360,height:800,isMobile:true,hasTouch:true});
+  await sleep(200); m=await measure(); console.log('compact 360:',JSON.stringify(m));
+  check('v1.4.4 outils compacts 360px (≤190, avant 334)',m.tools<=190,String(m.tools));
+  check('v1.4.4 page visible agrandie 360px (≥295, avant 240)',m.pageH>=295,String(m.pageH));
+  check('v1.4.4 libellés visibles 360px',
+    m.labels.every(l=>l.w>0)&&m.names.every(n=>n.w>0),JSON.stringify(m));
+  check('v1.4.4 bas compacté 360px (page-bar ≤140, action ≤155)',
+    m.pageBar<=140&&m.action<=155,JSON.stringify(m));
+  check('v1.4.4 cibles ≥44px et aucun débordement 360px',
+    m.minTarget>=44&&m.overflow<=0,JSON.stringify(m));
+  // thèmes sépia et nuit à 360px : même géométrie, aucun débordement
+  for(const theme of ['sepia','night']){
+    await page.click(`.options-row [data-theme-choice="${theme}"]`);
+    await sleep(150); m=await measure();
+    check(`v1.4.4 thème ${theme} 360px compact sans débordement`,
+      m.tools<=190&&m.overflow<=0&&m.minTarget>=44
+      &&m.labels.every(l=>l.w>0)&&m.names.every(n=>n.w>0),JSON.stringify(m));
+  }
+  await page.click('.options-row [data-theme-choice="light"]');
+  // 320px : libellés toujours visibles, sans débordement
+  await page.setViewport({width:320,height:700,isMobile:true,hasTouch:true});
+  await sleep(200); m=await measure(); console.log('compact 320:',JSON.stringify(m));
+  check('v1.4.4 320px sans débordement, cibles ≥44px, outils ≤200, libellés visibles',
+    m.overflow<=0&&m.minTarget>=44&&m.tools<=200
+    &&m.labels.every(l=>l.w>0)&&m.names.every(n=>n.w>0),JSON.stringify(m));
+  // police 125 % à 360px
+  await page.setViewport({width:360,height:800,isMobile:true,hasTouch:true});
+  await page.evaluate(()=>{document.documentElement.style.fontSize='20px';});
+  await sleep(200); m=await measure(); console.log('compact 360/125%:',JSON.stringify(m));
+  check('v1.4.4 police 125% sans débordement, cibles ≥44px, outils ≤215, libellés visibles',
+    m.overflow<=0&&m.minTarget>=44&&m.tools<=215
+    &&m.labels.every(l=>l.w>0)&&m.names.every(n=>n.w>0),JSON.stringify(m));
+  await page.evaluate(()=>{document.documentElement.style.fontSize='';});
+  // sommaire présent : 5e bouton en rangée fine pleine largeur
+  await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
+  await page.evaluate(()=>{document.querySelector('#btn-outline').hidden=false;});
+  await sleep(150); m=await measure();
+  const outlineH=await page.$eval('#btn-outline',e=>Math.round(e.getBoundingClientRect().height));
+  check('v1.4.4 sommaire en rangée fine (44px), outils ≤245, libellés visibles',
+    outlineH===44&&m.tools<=245&&m.overflow<=0
+    &&m.labels.every(l=>l.w>0),`${outlineH}/${m.tools}`);
+  await page.evaluate(()=>{document.querySelector('#btn-outline').hidden=true;});
+  // ordinateur : libellés et noms de thèmes visibles aussi
+  await page.setViewport({width:1280,height:800});
+  await sleep(400);
+  // le changement d'émulation peut recharger la page : rouvrir le document
+  if(await page.evaluate(()=>document.querySelector('#view-reader').hidden)){
+    await page.waitForFunction(()=>document.querySelectorAll('.doc-card').length>=1);
+    await page.click('[data-action="resume"]');
+    await page.waitForFunction(()=>!document.querySelector('#view-reader').hidden);
+    await sleep(600);
+  }
+  m=await measure(); console.log('compact desktop:',JSON.stringify(m));
+  check('v1.4.4 ordinateur libellés visibles, aucun débordement',
+    m.tools>0&&m.labelDisplay!=='none'&&m.themeNameDisplay!=='none'
+    &&m.labels.every(l=>l.w>0)&&m.names.every(n=>n.w>0)&&m.overflow<=0,
+    JSON.stringify(m));
+  check('contexte12 zéro erreur console',errors.length===0,errors.join('|'));
+  await ctx.close();
+}
+
 console.log(`\n[ciblés] ${pass} réussis, ${fail} échecs`);
 if(failures.length)console.log('Échecs:',failures.join(' ; '));
 await browser.close(); server.close(); process.exit(fail?1:0);

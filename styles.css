@@ -245,20 +245,31 @@ h3 { margin-top: 0; }
 }
 .header-spacer { width: 90px; flex: none; }
 
-/* Carte d'outils du lecteur : « retrouver » puis session discrète */
+/* Carte d'outils du lecteur : « retrouver » puis session discrète.
+   v1.4.4 lecteur compact : hauteurs resserrées pour laisser la
+   place à la page, cibles tactiles toujours ≥ 44 px. */
+#view-reader { padding-top: 10px; }
+.reader-header { margin-bottom: 6px; }
+.reader-header .btn-ghost { min-height: 44px; padding-top: 8px; padding-bottom: 8px; }
 .reader-tools {
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 10px;
-  margin-bottom: 12px;
+  padding: 8px;
+  margin-bottom: 8px;
 }
-.reference-row { display: flex; gap: 6px; flex-wrap: wrap; }
+.reference-row {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px;
+}
+/* Sommaire présent : 5e bouton en rangée fine pleine largeur */
+.reference-row #btn-outline:not([hidden]) {
+  grid-column: 1 / -1; min-height: 44px;
+}
 .tool-btn {
-  font: inherit; flex: 1 1 21%;
+  font: inherit; min-width: 0;
   border: 1px solid var(--border); background: var(--cream);
-  border-radius: 12px; padding: 8px 2px; min-height: 52px;
-  font-size: 0.84rem; line-height: 1.2; color: var(--ink);
+  border-radius: 12px; padding: 5px 1px; min-height: 46px;
+  font-size: 0.8rem; line-height: 1.15; color: var(--ink);
   display: inline-flex; align-items: center; justify-content: center;
   flex-wrap: wrap; gap: 2px 4px; text-align: center; cursor: pointer;
   touch-action: manipulation;
@@ -268,19 +279,44 @@ h3 { margin-top: 0; }
 .tool-btn[aria-pressed="true"] {
   background: var(--banner-bg); border-color: var(--gold); color: var(--banner-ink); font-weight: 700;
 }
-.session-row {
-  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
-  margin-top: 10px; padding-top: 10px;
+/* Session + affichage : deux rangées compactes (v1.4.4 révisée).
+   Les libellés « Petite session » / « Affichage » et les noms de
+   thèmes Clair / Sépia / Nuit restent visibles sur mobile aussi :
+   tout le monde ne lit pas les symboles. Chaque rangée : libellé
+   à gauche, contrôle segmenté à droite, hauteur minimale
+   confortable (cibles ≥ 44 px). Sur écran très étroit ou police
+   agrandie, le contrôle passe sous le libellé, jamais masqué. */
+.options-row {
+  display: flex; flex-direction: column; align-items: stretch; gap: 6px;
+  margin-top: 6px; padding-top: 6px;
   border-top: 1px solid var(--border);
 }
+.options-row .session-row,
+.options-row .theme-row {
+  display: flex; align-items: center; gap: 4px 8px; flex-wrap: wrap;
+  margin: 0; padding: 0; border-top: none;
+}
+.options-label { flex: none; }
 .session-label { color: var(--muted); font-size: 0.92rem; }
 .session-segmented {
-  display: inline-flex; gap: 2px; margin-left: auto;
-  background: var(--soft); border-radius: 999px; padding: 3px;
+  display: inline-flex; gap: 2px;
+  background: var(--soft); border-radius: 999px; padding: 2px;
 }
+.options-row .session-segmented { display: flex; flex: 1 1 170px; min-width: 0; margin-left: auto; }
 .session-segmented .chip {
   border: none; background: transparent; min-height: 44px;
-  padding: 8px 14px; font-size: 0.92rem; color: var(--muted);
+  padding: 8px 10px; font-size: 0.88rem; color: var(--muted);
+}
+.options-row .session-segmented .chip {
+  flex: 1; min-width: 0; padding: 8px 2px; white-space: nowrap;
+  font-size: 0.82rem;
+}
+.options-row .theme-segmented {
+  display: flex; flex: 1 1 200px; min-width: 0; margin-left: auto; padding: 2px;
+}
+.options-row .theme-segmented .chip {
+  flex: 1; min-width: 0; min-height: 44px;
+  padding: 8px 2px; font-size: 0.88rem; white-space: nowrap;
 }
 .session-segmented .chip.active { background: var(--green); color: #fff; }
 .session-progress { font-weight: 600; color: var(--green); }
@@ -295,7 +331,8 @@ h3 { margin-top: 0; }
 }
 .page-scroll {
   overflow: auto;
-  max-height: max(240px, calc(100dvh - 560px));
+  /* v1.4.4 : chrome compacté, la page visible grandit d'autant */
+  max-height: max(240px, calc(100dvh - 496px));
   min-height: 240px;
   -webkit-overflow-scrolling: touch;
   text-align: center;
@@ -325,13 +362,13 @@ h3 { margin-top: 0; }
 .search-banner-close { min-height: 40px; padding: 6px 12px; color: var(--banner-ink); }
 .page-loading { color: var(--muted); padding: 48px 16px; margin: 0; }
 
-.reader-controls { margin-top: 14px; }
+.reader-controls { margin-top: 10px; }
 /* Groupe « page » : navigation + zoom/plein écran, une seule carte */
 .page-bar {
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 10px 12px;
+  padding: 8px 10px;
 }
 .nav-row {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
@@ -339,10 +376,11 @@ h3 { margin-top: 0; }
 .page-bar-row {
   display: flex; align-items: center; justify-content: space-between;
   gap: 8px; flex-wrap: wrap;
-  margin-top: 10px; padding-top: 10px;
+  margin-top: 7px; padding-top: 7px;
   border-top: 1px solid var(--border);
 }
-.page-bar .btn-round { width: 48px; height: 48px; min-height: 48px; }
+.page-bar .btn-round { width: 44px; height: 44px; min-height: 44px; }
+.page-bar-row .btn-soft { min-height: 44px; padding: 9px 16px; }
 .goto-form {
   display: flex; align-items: center; justify-content: center;
   gap: 5px; color: var(--muted); flex: 1; min-width: 0; flex-wrap: wrap;
@@ -350,16 +388,16 @@ h3 { margin-top: 0; }
 }
 .goto-form input {
   font: inherit; width: 52px; text-align: center;
-  padding: 10px 2px; min-height: 48px;
+  padding: 8px 2px; min-height: 44px;
   border: 1.5px solid var(--border); border-radius: 999px; background: var(--card); color: var(--ink);
 }
-.goto-form .btn { padding: 10px 14px; min-height: 48px; }
+.goto-form .btn { padding: 9px 14px; min-height: 44px; }
 .goto-form input:focus { outline: 2px solid var(--green); border-color: var(--green); }
 
 /* Statut de la page : une ligne d'information calme, pas un bouton */
 .status-line {
   display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
-  margin: 0 0 10px; min-height: 24px;
+  margin: 0 0 6px; min-height: 20px;
 }
 .status-pill {
   display: inline-flex; align-items: center; gap: 7px;
@@ -374,19 +412,20 @@ h3 { margin-top: 0; }
 .status-pill.is-reread { color: var(--orange); }
 .status-pill.is-reread::before { background: var(--orange); border-color: var(--orange); }
 .zoom-controls { display: inline-flex; align-items: center; gap: 8px; }
-.zoom-controls .btn-round { width: 48px; height: 48px; min-height: 48px; font-size: 1.2rem; }
+.zoom-controls .btn-round { width: 44px; height: 44px; min-height: 44px; font-size: 1.2rem; }
 #zoom-label { min-width: 52px; text-align: center; color: var(--muted); }
 
 .action-bar {
   position: sticky;
   bottom: calc(10px + env(safe-area-inset-bottom));
-  margin-top: 16px;
+  margin-top: 10px;
   background: var(--cream);
-  padding-top: 6px;
+  padding-top: 4px;
 }
-.action-row { display: flex; gap: 8px; margin-top: 8px; }
+#btn-mark-read { min-height: 54px; padding-top: 13px; padding-bottom: 13px; }
+.action-row { display: flex; gap: 8px; margin-top: 6px; }
 .action-row .btn {
-  flex: 1; min-height: 52px; padding: 10px 6px;
+  flex: 1; min-height: 48px; padding: 8px 6px;
   font-size: 0.95rem; white-space: nowrap;
 }
 
@@ -495,7 +534,7 @@ dialog input[type="number"] {
 }
 
 @media (min-width: 700px) {
-  .page-scroll { max-height: calc(100dvh - 380px); }
+  .page-scroll { max-height: calc(100dvh - 350px); }
   .library-list { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 }
 
@@ -568,8 +607,8 @@ dialog input[type="number"] {
 .reference-empty { color:var(--muted); line-height:1.55; padding:12px 2px; }
 #bookmark-form label { font-weight:600; display:block; margin-bottom:6px; }
 @media (max-width:480px) {
-  .tool-btn { font-size:.86rem; padding:8px 2px; }
-  .session-segmented .chip { padding:8px 11px; }
+  .tool-btn { font-size:.8rem; padding:5px 1px; }
+  .session-segmented .chip { padding:8px 9px; }
   .search-row { flex-direction:column; }
   .search-row .btn { width:100%; }
   .map-summary .btn { margin-left:0; }
@@ -604,7 +643,14 @@ dialog input[type="number"] {
   .doc-actions .btn { width: 100%; min-height: 48px; font-size: 0.98rem; }
   .onboarding, .install-help, .backup { max-width: 760px; }
   .tool-btn { font-size: 0.95rem; min-height: 56px; }
-  .page-scroll { max-height: max(320px, calc(100dvh - 430px)); }
+  /* Grand écran : session et affichage côte à côte, libellés visibles */
+  .options-row { flex-direction: row; align-items: center; gap: 8px 18px; }
+  .options-row .theme-row { margin-left: auto; }
+  .options-row .session-segmented,
+  .options-row .theme-segmented { display: inline-flex; flex: none; margin-left: 0; }
+  .options-row .session-segmented .chip { flex: none; padding: 8px 14px; }
+  .options-row .theme-segmented .chip { flex: none; padding: 8px 13px; font-size: 0.92rem; }
+  .page-scroll { max-height: max(320px, calc(100dvh - 400px)); }
   .reader-stage { box-shadow: 0 6px 28px rgba(29, 42, 39, 0.14); }
   .action-bar { background: transparent; }
   .app-header h1 { font-size: 1.6rem; }
@@ -741,7 +787,7 @@ body.immersive .image-page, .reader-stage:fullscreen .image-page { margin: auto;
   .doc-actions .btn { white-space: normal; }
   .dialog-actions { flex-wrap: wrap; }
   .dialog-actions .btn { flex: 1 1 auto; }
-  .tool-btn { flex-basis: 30%; }
+  .tool-btn { font-size: .76rem; }
   .update-toast { width: calc(100vw - 24px); justify-content: space-between; }
 }
 @media (prefers-reduced-motion: reduce) {

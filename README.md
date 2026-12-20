@@ -48,6 +48,17 @@ la marques comme **lue**, et l'application te ramène toujours à la
 - **Hors ligne complet** après la première visite, **aucun compte**,
   aucune publicité, aucun suivi.
 
+## Lecteur compact v1.4.4
+
+- **Plus de place pour la page** : les outils du lecteur sont
+  resserrés — session et affichage en deux rangées compactes avec
+  leurs libellés « Petite session » et « Affichage » et les noms
+  Clair / Sépia / Nuit toujours visibles, boutons « retrouver » en
+  grille régulière, navigation et actions du bas compactées. Sur
+  mobile, la page visible grandit d'environ un quart en hauteur,
+  sans perdre aucune fonction et avec des cibles tactiles toujours
+  d'au moins 44 px.
+
 ## Espace utilisé v1.4.3
 
 - **Ordre de grandeur dans la bibliothèque** : la carte Sauvegarde

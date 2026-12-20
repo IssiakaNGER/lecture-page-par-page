@@ -6,7 +6,7 @@
 // sont purgés : l'origine est partagée avec d'autres projets.
 // Pour publier une mise à jour : augmenter CACHE_VERSION ci-dessous.
 
-const CACHE_VERSION = 'lppp-v15'; // v1.4.3 espace utilisé
+const CACHE_VERSION = 'lppp-v16'; // v1.4.4 lecteur compact
 const RUNTIME_CACHE = 'lppp-runtime-v1';
 
 const PRECACHE = [
