@@ -43,6 +43,18 @@ la marques comme **lue**, et l'application te ramène toujours à la
 - **Hors ligne complet** après la première visite, **aucun compte**,
   aucune publicité, aucun suivi.
 
+## Finition visuelle v1.2.3
+
+- **Surlignage jaune pâle** : les occurrences trouvées sont surlignées
+  comme au marqueur, sans bordure, pour rester lisibles même en petit
+  corps dense ; la première occurrence est à peine plus soutenue.
+- **Boutons du lecteur réorganisés** par usage : carte « retrouver »
+  (rechercher, signet, signets, à relire) avec la petite session en
+  contrôle segmenté discret, barre « page » (navigation, aller à,
+  zoom, plein écran), puis groupe « progression » (statut calme,
+  action principale, actions secondaires régulières). Aucune fonction
+  retirée.
+
 ## Nouveautés v1.2.2
 
 - **Surlignage sur la page** : en touchant un résultat de recherche,

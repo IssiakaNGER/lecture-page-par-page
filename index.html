@@ -93,7 +93,7 @@
     <footer class="app-footer">
       <p id="storage-note">Progression sauvegardée automatiquement sur cet appareil.</p>
       <p class="footer-links">
-        <span>Lecture page par page · <span id="app-version">v1.2.2</span></span>
+        <span>Lecture page par page · <span id="app-version">v1.2.3</span></span>
         <a href="privacy.html">Confidentialité</a>
         <a href="https://github.com/IssiakaNGER/lecture-page-par-page/issues" target="_blank" rel="noopener">Donner un retour</a>
         <a href="https://github.com/IssiakaNGER/lecture-page-par-page" target="_blank" rel="noopener">Code source (open source, MIT)</a>
@@ -109,21 +109,25 @@
       <button id="btn-open-map" class="btn btn-ghost">▦ Carte</button>
     </header>
 
-    <div class="session-row" id="session-row">
-      <span class="session-label">Petite session :</span>
-      <button class="chip" data-session="1">1 page</button>
-      <button class="chip" data-session="3">3 pages</button>
-      <button class="chip" data-session="5">5 pages</button>
-      <span id="session-progress" class="session-progress" hidden></span>
-      <button id="btn-session-cancel" class="chip chip-cancel" hidden aria-label="Arrêter la session">✕</button>
-    </div>
-
-    <div class="reference-row" aria-label="Consultation du document">
-      <button id="btn-search" class="chip" type="button">🔍 Rechercher</button>
-      <button id="btn-bookmark-page" class="chip" type="button" aria-pressed="false">📌 Signet</button>
-      <button id="btn-bookmarks" class="chip" type="button">Signets <span id="bookmark-count"></span></button>
-      <button id="btn-reread-list" class="chip" type="button">🔖 À relire <span id="reread-count"></span></button>
-      <button id="btn-outline" class="chip" type="button" hidden>☰ Sommaire</button>
+    <!-- Groupe « retrouver » + session, dans une seule carte calme -->
+    <div class="reader-tools">
+      <div class="reference-row" aria-label="Retrouver dans le document">
+        <button id="btn-search" class="tool-btn" type="button">🔍 Rechercher</button>
+        <button id="btn-bookmark-page" class="tool-btn" type="button" aria-pressed="false">📌 Signet</button>
+        <button id="btn-bookmarks" class="tool-btn" type="button">Signets <span id="bookmark-count"></span></button>
+        <button id="btn-reread-list" class="tool-btn" type="button">🔖 À relire <span id="reread-count"></span></button>
+        <button id="btn-outline" class="tool-btn" type="button" hidden>☰ Sommaire</button>
+      </div>
+      <div class="session-row" id="session-row">
+        <span class="session-label">Petite session</span>
+        <span class="session-segmented" role="group" aria-label="Petite session de lecture">
+          <button class="chip" data-session="1">1 page</button>
+          <button class="chip" data-session="3">3 pages</button>
+          <button class="chip" data-session="5">5 pages</button>
+        </span>
+        <span id="session-progress" class="session-progress" hidden></span>
+        <button id="btn-session-cancel" class="chip chip-cancel" hidden aria-label="Arrêter la session">✕</button>
+      </div>
     </div>
 
     <div id="search-banner" class="search-banner" hidden>
@@ -160,30 +164,34 @@
     </div>
 
     <div class="reader-controls" id="reader-controls">
-      <div class="nav-row">
-        <button id="btn-prev" class="btn btn-round" aria-label="Page précédente">‹</button>
-        <form id="goto-form" class="goto-form">
-          <label for="goto-input">Page</label>
-          <input id="goto-input" type="number" inputmode="numeric" min="1" step="1">
-          <span id="goto-total"></span>
-          <button type="submit" class="btn btn-soft">Aller</button>
-        </form>
-        <button id="btn-next" class="btn btn-round" aria-label="Page suivante">›</button>
+      <!-- Groupe « page » : navigation, aller à, zoom, plein écran -->
+      <div class="page-bar">
+        <div class="nav-row">
+          <button id="btn-prev" class="btn btn-round" aria-label="Page précédente">‹</button>
+          <form id="goto-form" class="goto-form">
+            <label for="goto-input">Page</label>
+            <input id="goto-input" type="number" inputmode="numeric" min="1" step="1">
+            <span id="goto-total"></span>
+            <button type="submit" class="btn btn-soft">Aller</button>
+          </form>
+          <button id="btn-next" class="btn btn-round" aria-label="Page suivante">›</button>
+        </div>
+        <div class="page-bar-row">
+          <span class="zoom-controls">
+            <button id="btn-zoom-out" class="btn btn-round" aria-label="Réduire">−</button>
+            <span id="zoom-label">100&nbsp;%</span>
+            <button id="btn-zoom-in" class="btn btn-round" aria-label="Agrandir">＋</button>
+          </span>
+          <button id="btn-fullscreen" class="btn btn-soft">⛶ Plein écran</button>
+        </div>
       </div>
 
-      <div class="status-row">
-        <span id="page-status" class="status-pill" role="status" aria-live="polite"></span>
-        <span id="bookmark-indicator" class="bookmark-indicator" hidden></span>
-        <span class="zoom-controls">
-          <button id="btn-zoom-out" class="btn btn-round" aria-label="Réduire">−</button>
-          <span id="zoom-label">100&nbsp;%</span>
-          <button id="btn-zoom-in" class="btn btn-round" aria-label="Agrandir">＋</button>
-        </span>
-        <button id="btn-fullscreen" class="btn btn-soft">⛶ Plein écran</button>
-      </div>
-
-      <p class="hint keyboard-hint">Clavier : ← → pour changer de page, Entrée pour marquer comme lue, F pour le plein écran, Ctrl+F pour rechercher.</p>
+      <!-- Groupe « progression » : statut, action principale, secondaires -->
       <div class="action-bar">
+        <p class="status-line">
+          <span id="page-status" class="status-pill" role="status" aria-live="polite"></span>
+          <span id="bookmark-indicator" class="bookmark-indicator" hidden></span>
+        </p>
         <button id="btn-mark-read" class="btn btn-primary btn-huge">✓ Marquer comme lue</button>
         <div class="action-row">
           <button id="btn-unmark" class="btn btn-outline">↩ Démarquer</button>
@@ -191,6 +199,7 @@
           <button id="btn-range" class="btn btn-outline">Plage…</button>
         </div>
       </div>
+      <p class="hint keyboard-hint">Clavier : ← → pour changer de page, Entrée pour marquer comme lue, F pour le plein écran, Ctrl+F pour rechercher.</p>
     </div>
   </main>
 

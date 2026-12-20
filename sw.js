@@ -4,7 +4,7 @@
 // cache à la première utilisation.
 // Pour publier une mise à jour : augmenter CACHE_VERSION ci-dessous.
 
-const CACHE_VERSION = 'lppp-v6'; // v1.2.2 surlignage recherche sur la page
+const CACHE_VERSION = 'lppp-v7'; // v1.2.3 finition visuelle : surlignage pâle, boutons réorganisés
 
 const PRECACHE = [
   './',
