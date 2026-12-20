@@ -43,6 +43,14 @@ la marques comme **lue**, et l'application te ramène toujours à la
 - **Hors ligne complet** après la première visite, **aucun compte**,
   aucune publicité, aucun suivi.
 
+## Nouveautés v1.2.2
+
+- **Surlignage sur la page** : en touchant un résultat de recherche,
+  les occurrences du terme sont surlignées directement sur la page
+  (première occurrence mise en évidence et amenée dans la vue, zoom
+  conservé), avec un bandeau discret pour fermer le surlignage.
+  Il s'efface dès qu'on change de page manuellement.
+
 ## Correction v1.2.1
 
 - **Résultats de recherche lisibles** : les cartes contenant de longs

@@ -1,4 +1,4 @@
-// Lecture page par page — v1.2.1 publique, 100 % locale.
+// Lecture page par page — v1.2.2 publique, 100 % locale.
 // Les PDF et la progression vivent dans IndexedDB, sur l'appareil.
 // Aucune donnée n'est envoyée sur le réseau.
 
@@ -207,6 +207,7 @@ const app = {
   bookmarks: new Map(), // page -> nom du signet
   outline: [],          // sommaire PDF aplati [{title,page,depth}]
   searchIndex: null,    // index texte en mémoire seulement
+  highlight: null,      // surlignage recherche {docId,page,query,count,scrollPending}
   currentPage: 1,
   zoomIndex: 2,         // voir ZOOM_STEPS
   session: null,        // { target, done, requested } ou null
@@ -217,7 +218,7 @@ const app = {
   fsHideTimer: null,
 };
 
-const APP_VERSION = 'v1.2.1';
+const APP_VERSION = 'v1.2.2';
 const MAX_PDF_BYTES = 300 * 1024 * 1024; // au-delà, le navigateur risque de refuser le stockage
 const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3];
 const zoom = () => ZOOM_STEPS[app.zoomIndex];
@@ -467,6 +468,7 @@ async function openDocument(docId, startPage, { showMap = false } = {}) {
 
   toast('Ouverture du document…', 15000);
   cancelSearchIndex();
+  clearSearchHighlight();
   try {
     if (app.pdf) await app.pdf.destroy().catch(() => {});
     const buffer = await doc.blob.arrayBuffer();
@@ -512,8 +514,15 @@ async function openDocument(docId, startPage, { showMap = false } = {}) {
   toast(`« ${doc.title} » — page ${app.currentPage} sur ${doc.numPages}.`, 2200);
 }
 
-async function goToPage(page) {
+async function goToPage(page, { highlight = null } = {}) {
   if (!app.doc) return;
+  // Le surlignage ne vit que pour le saut depuis un résultat de
+  // recherche : tout autre changement de page l'efface.
+  if (highlight) {
+    app.highlight = { ...highlight, scrollPending: true };
+  } else {
+    clearSearchHighlight();
+  }
   app.currentPage = Math.min(Math.max(1, page), app.doc.numPages);
   app.doc.lastPage = app.currentPage;
   dbPutDoc(app.doc).catch(() => {});
@@ -563,9 +572,14 @@ async function renderCurrentPage({ resetScroll = false } = {}) {
     canvas.height = Math.floor(viewport.height);
     canvas.style.width = `${Math.floor(cssWidth)}px`;
     canvas.style.height = `${Math.floor(cssWidth * (baseViewport.height / baseViewport.width))}px`;
+    const wrap = $('page-wrap');
+    wrap.style.width = canvas.style.width;
+    wrap.style.height = canvas.style.height;
     loading.hidden = true;
 
-    if (resetScroll) {
+    const highlightJump = Boolean(app.highlight && app.highlight.scrollPending
+      && app.highlight.page === app.currentPage);
+    if (resetScroll && !highlightJump) {
       // Nouvelle page : haut de la page, centrée horizontalement.
       scroll.scrollTop = 0;
       scroll.scrollLeft = Math.max(0, (scroll.scrollWidth - scroll.clientWidth) / 2);
@@ -583,7 +597,10 @@ async function renderCurrentPage({ resetScroll = false } = {}) {
     await app.renderTask.promise;
     if (token === app.renderToken) {
       app.renderTask = null;
-      if (resetScroll) scroll.scrollTop = 0;
+      if (resetScroll && !highlightJump) scroll.scrollTop = 0;
+      // Surlignage recalculé à chaque rendu (zoom, plein écran,
+      // redimensionnement) pour rester aligné sur les mots.
+      await drawSearchHighlights(page, cssWidth / baseViewport.width, token);
     }
   } catch (err) {
     if (err && err.name === 'RenderingCancelledException') return;
@@ -903,7 +920,14 @@ function renderReferenceItems(items, emptyText) {
       $('dialog-reference').close();
       exitFullscreen();
       showView('reader');
-      await goToPage(item.page);
+      await goToPage(item.page, item.highlightQuery ? {
+        highlight: {
+          docId: app.doc.id,
+          page: item.page,
+          query: item.highlightQuery,
+          count: item.count || 0,
+        },
+      } : {});
     });
     list.appendChild(button);
   }
@@ -1185,6 +1209,321 @@ function extractPageText(textContent) {
   return renderedLines.join('\n').trim();
 }
 
+/* ---------- Surlignage des occurrences sur la page ----------
+   Même reconstruction de texte que extractPageText, mais en gardant
+   la provenance de chaque caractère (fragment PDF.js + position
+   dans le fragment) pour retrouver la géométrie des occurrences
+   et les surligner sur la page elle-même. Tout reste local. */
+
+function buildPageGeometry(textContent) {
+  const items = (textContent.items || [])
+    .filter((item) => item && typeof item.str === 'string');
+  const tokensOf = (item) => {
+    const tokens = [];
+    for (let idx = 0; idx < item.str.length; idx += 1) {
+      tokens.push({ ch: item.str[idx], item, idx });
+    }
+    return tokens;
+  };
+  const collapseAndTrim = (tokens) => {
+    const collapsed = [];
+    for (const token of tokens) {
+      if ((token.ch === ' ' || token.ch === '\t')
+          && collapsed.length
+          && (collapsed[collapsed.length - 1].ch === ' '
+            || collapsed[collapsed.length - 1].ch === '\t')) continue;
+      collapsed.push(token);
+    }
+    let start = 0;
+    let end = collapsed.length;
+    while (start < end && /\s/.test(collapsed[start].ch)) start += 1;
+    while (end > start && /\s/.test(collapsed[end - 1].ch)) end -= 1;
+    return collapsed.slice(start, end);
+  };
+
+  let tokens;
+  if (!items.some((item) => Array.isArray(item.transform))) {
+    tokens = [];
+    items.forEach((item, i) => {
+      if (i) tokens.push({ ch: ' ', item: null, idx: -1 });
+      tokens.push(...tokensOf(item));
+    });
+    tokens = collapseAndTrim(tokens);
+  } else {
+    const lines = [];
+    for (const item of items) {
+      const y = item.transform[5] || 0;
+      const height = Math.abs(item.height || item.transform[3] || 10) || 10;
+      let line = lines.find((candidate) =>
+        Math.abs(candidate.y - y) <= Math.max(2, height * 0.5));
+      if (!line) {
+        line = { y, items: [] };
+        lines.push(line);
+      }
+      line.items.push(item);
+    }
+    lines.sort((a, b) => b.y - a.y);
+    tokens = [];
+    for (const line of lines) {
+      const arabicChars = line.items.reduce((sum, item) =>
+        sum + (item.str.match(/[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]/g) || []).length, 0);
+      const totalChars = line.items.reduce((sum, item) => sum + item.str.length, 0);
+      const rtl = arabicChars > totalChars * 0.35;
+      const sorted = [...line.items].sort((a, b) => rtl
+        ? (b.transform[4] || 0) - (a.transform[4] || 0)
+        : (a.transform[4] || 0) - (b.transform[4] || 0));
+      const lineTokens = [];
+      let previous = null;
+      for (const item of sorted) {
+        if (previous && lineTokens.length
+            && !/\s$/.test(lineTokens[lineTokens.length - 1].ch)
+            && !/^\s/.test(item.str)) {
+          const height = Math.abs(item.height || item.transform[3] || 10) || 10;
+          const gap = rtl
+            ? (previous.transform[4] || 0)
+              - ((item.transform[4] || 0) + (item.width || 0))
+            : (item.transform[4] || 0)
+              - ((previous.transform[4] || 0) + (previous.width || 0));
+          if (gap > Math.max(2, height * 0.28)) {
+            lineTokens.push({ ch: ' ', item: null, idx: -1 });
+          }
+        }
+        lineTokens.push(...tokensOf(item));
+        previous = item;
+      }
+      const cleaned = collapseAndTrim(lineTokens);
+      if (!cleaned.length) continue;
+      if (tokens.length) tokens.push({ ch: '\n', item: null, idx: -1 });
+      tokens.push(...cleaned);
+    }
+    tokens = collapseAndTrim(tokens);
+  }
+
+  const text = tokens.map((token) => token.ch).join('');
+  const segments = [];
+  tokens.forEach((token, position) => {
+    if (!token.item) return;
+    const last = segments[segments.length - 1];
+    if (last && last.item === token.item
+        && last.end === position
+        && last.itemEnd === token.idx) {
+      last.end = position + 1;
+      last.itemEnd = token.idx + 1;
+    } else {
+      segments.push({
+        start: position, end: position + 1,
+        item: token.item, itemStart: token.idx, itemEnd: token.idx + 1,
+      });
+    }
+  });
+  return { text, segments, styles: textContent.styles || {} };
+}
+
+let measureCtx = null;
+function measureRatio(text, whole, font) {
+  if (!whole) return 0;
+  if (!measureCtx) measureCtx = document.createElement('canvas').getContext('2d');
+  measureCtx.font = font;
+  const total = measureCtx.measureText(whole).width;
+  if (!total) return whole.length ? text.length / whole.length : 0;
+  return measureCtx.measureText(text).width / total;
+}
+
+// Rectangle (pixels CSS, relatif au coin haut-gauche de la page)
+// d'un morceau [charStart, charEnd) d'un fragment de texte.
+function fragmentRect(item, charStart, charEnd, viewport, styles) {
+  if (!Array.isArray(item.transform)) return null;
+  const tx = pdfjsLib.Util.transform(viewport.transform, item.transform);
+  const fontHeight = Math.hypot(tx[2], tx[3])
+    || Math.abs(item.height || 10) * viewport.scale;
+  if (!fontHeight) return null;
+  const style = styles[item.fontName] || {};
+  const ascent = Math.min(Math.max(style.ascent ?? 0.8, 0.5), 1.0);
+  const descent = Math.max(Math.min(style.descent ?? -0.25, -0.05), -0.35);
+  const itemWidth = Math.abs(item.width || 0) * viewport.scale;
+  const font = `${fontHeight}px ${style.fontFamily || 'sans-serif'}`;
+  const rtl = item.dir === 'rtl';
+  let leftRatio = measureRatio(item.str.slice(0, charStart), item.str, font);
+  let rightRatio = measureRatio(item.str.slice(0, charEnd), item.str, font);
+  if (rtl) {
+    const mirroredLeft = 1 - rightRatio;
+    rightRatio = 1 - leftRatio;
+    leftRatio = mirroredLeft;
+  }
+  const alongStart = leftRatio * itemWidth;
+  const alongEnd = Math.max(alongStart + 2, rightRatio * itemWidth);
+  // Directions du texte dans le viewport (gère les pages pivotées).
+  const ux = tx[0] / fontHeight;
+  const uy = tx[1] / fontHeight;
+  const vx = tx[2] / fontHeight;
+  const vy = tx[3] / fontHeight;
+  const corner = (along, up) => [
+    tx[4] + ux * along + vx * up,
+    tx[5] + uy * along + vy * up,
+  ];
+  const corners = [
+    corner(alongStart, ascent * fontHeight),
+    corner(alongEnd, ascent * fontHeight),
+    corner(alongStart, descent * fontHeight),
+    corner(alongEnd, descent * fontHeight),
+  ];
+  const xs = corners.map((c) => c[0]);
+  const ys = corners.map((c) => c[1]);
+  const left = Math.min(...xs);
+  const top = Math.min(...ys);
+  return {
+    left, top,
+    width: Math.max(2, Math.max(...xs) - left),
+    height: Math.max(2, Math.max(...ys) - top),
+  };
+}
+
+// Rectangles de toutes les occurrences du terme sur la page,
+// groupés par occurrence (un terme peut couvrir plusieurs
+// fragments, surtout en arabe où chaque glyphe est un fragment).
+async function computeHighlightRects(page, query, cssScale) {
+  const needle = normalizeForSearch(query).text;
+  if (!needle) return [];
+  const textContent = await page.getTextContent();
+  const geometry = buildPageGeometry(textContent);
+  const normalized = normalizeForSearch(geometry.text);
+  const viewport = page.getViewport({ scale: cssScale });
+  const occurrences = [];
+  let from = 0;
+  while (true) {
+    const at = normalized.text.indexOf(needle, from);
+    if (at < 0) break;
+    from = at + Math.max(1, needle.length);
+    const start = normalized.map[at] ?? 0;
+    let end = (normalized.map[at + needle.length - 1] ?? start) + 1;
+    // Inclure les diacritiques finaux du dernier caractère
+    // (arabe vocalisé : la voyelle fait partie du mot affiché).
+    while (end < geometry.text.length
+        && !/\s/.test(geometry.text[end])
+        && normalizeForSearch(geometry.text[end]).text === '') end += 1;
+    const rects = [];
+    for (const segment of geometry.segments) {
+      if (segment.end <= start || segment.start >= end) continue;
+      const pieceStart = Math.max(start, segment.start);
+      const pieceEnd = Math.min(end, segment.end);
+      const rect = fragmentRect(
+        segment.item,
+        segment.itemStart + (pieceStart - segment.start),
+        segment.itemStart + (pieceEnd - segment.start),
+        viewport, geometry.styles);
+      if (rect) rects.push(rect);
+    }
+    if (rects.length) occurrences.push(mergeRects(rects));
+  }
+  return occurrences;
+}
+
+// Fusionne les rectangles voisins d'une même ligne (fragments
+// adjacents d'un même mot) en un seul surlignage lisible.
+function mergeRects(rects) {
+  const sorted = [...rects].sort((a, b) =>
+    (a.top - b.top) || (a.left - b.left));
+  const merged = [];
+  for (const rect of sorted) {
+    const last = merged[merged.length - 1];
+    const sameLine = last
+      && Math.abs((last.top + last.height / 2) - (rect.top + rect.height / 2))
+        < Math.max(last.height, rect.height) * 0.6;
+    const gap = last ? rect.left - (last.left + last.width) : Infinity;
+    if (sameLine && gap < Math.max(8, rect.height * 0.7)
+        && rect.left + rect.width > last.left - Math.max(8, rect.height * 0.7)) {
+      const left = Math.min(last.left, rect.left);
+      const top = Math.min(last.top, rect.top);
+      last.width = Math.max(last.left + last.width, rect.left + rect.width) - left;
+      last.height = Math.max(last.top + last.height, rect.top + rect.height) - top;
+      last.left = left;
+      last.top = top;
+    } else {
+      merged.push({ ...rect });
+    }
+  }
+  return merged;
+}
+
+function clearSearchHighlight() {
+  app.highlight = null;
+  const layer = $('highlight-layer');
+  if (layer) layer.innerHTML = '';
+  const banner = $('search-banner');
+  if (banner) banner.hidden = true;
+}
+
+function updateSearchBanner(count) {
+  const banner = $('search-banner');
+  if (!app.highlight) {
+    banner.hidden = true;
+    return;
+  }
+  banner.hidden = false;
+  const label = $('search-banner-text');
+  label.textContent = '';
+  const query = document.createElement('bdi');
+  query.textContent = app.highlight.query;
+  label.append('🔍 « ', query, count > 0
+    ? ` » — ${count} occurrence${count > 1 ? 's' : ''} sur cette page`
+    : ` » — page ${app.highlight.page}`);
+}
+
+async function drawSearchHighlights(page, cssScale, token) {
+  const layer = $('highlight-layer');
+  layer.innerHTML = '';
+  if (!app.highlight || !app.doc
+      || app.highlight.docId !== app.doc.id
+      || app.highlight.page !== app.currentPage) {
+    updateSearchBanner(0);
+    return;
+  }
+  let occurrences = [];
+  try {
+    occurrences = await computeHighlightRects(page, app.highlight.query, cssScale);
+  } catch (err) {
+    // Texte dégradé : saut à la page sans surlignage, sans erreur.
+    console.warn('Surlignage indisponible sur cette page :', err);
+    occurrences = [];
+  }
+  if (token !== app.renderToken || !app.highlight) return;
+  occurrences.forEach((rects, occurrenceIndex) => {
+    for (const rect of rects) {
+      const el = document.createElement('div');
+      el.className = 'search-highlight'
+        + (occurrenceIndex === 0 ? ' is-first' : '');
+      el.style.left = `${Math.max(0, rect.left - 2)}px`;
+      el.style.top = `${rect.top}px`;
+      el.style.width = `${rect.width + 4}px`;
+      el.style.height = `${rect.height}px`;
+      layer.appendChild(el);
+    }
+  });
+  app.highlight.count = occurrences.length;
+  updateSearchBanner(occurrences.length);
+  const canvas = $('page-canvas');
+  const baseLabel = (canvas.getAttribute('aria-label') || '')
+    .replace(/, recherche «[^»]*», \d+ occurrences? surlignées?$/, '');
+  if (occurrences.length) {
+    canvas.setAttribute('aria-label',
+      `${baseLabel}, recherche « ${app.highlight.query} », `
+      + `${occurrences.length} occurrence${occurrences.length > 1 ? 's' : ''} surlignée${occurrences.length > 1 ? 's' : ''}`);
+  }
+  if (app.highlight.scrollPending && occurrences.length
+      && occurrences[0].length) {
+    const first = occurrences[0][0];
+    const scroll = $('page-scroll');
+    const wrap = $('page-wrap');
+    const targetTop = wrap.offsetTop + first.top
+      - scroll.clientHeight * 0.35;
+    const targetLeft = wrap.offsetLeft + first.left + first.width / 2
+      - scroll.clientWidth / 2;
+    scroll.scrollTop = Math.max(0, targetTop);
+    scroll.scrollLeft = Math.max(0, targetLeft);
+  }
+  app.highlight.scrollPending = false;
+}
+
 function cancelSearchIndex() {
   searchToken += 1;
   if (app.searchIndex && !app.searchIndex.complete) {
@@ -1352,7 +1691,8 @@ async function runSearch(query) {
       ? `${total} occurrence${total > 1 ? 's' : ''} sur ${results.length} page${results.length > 1 ? 's' : ''} pour « ${clean} ».`
       : `Aucun résultat pour « ${clean} » dans ce document.`;
   }
-  renderReferenceItems(results.slice(0, 200),
+  renderReferenceItems(
+    results.slice(0, 200).map((r) => ({ ...r, highlightQuery: clean })),
     `Aucune page ne contient « ${clean} ». Essaie un mot plus court ou sans accent.`);
   if (results.length > 200) {
     $('reference-status').textContent += ' 200 premières pages affichées.';
@@ -1801,6 +2141,7 @@ function bindEvents() {
     event.preventDefault();
     runSearch($('search-input').value);
   });
+  $('btn-search-banner-close').addEventListener('click', clearSearchHighlight);
   $('btn-search-cancel').addEventListener('click', () => {
     cancelSearchIndex();
     $('reference-status').textContent =
