@@ -1,4 +1,4 @@
-// Lecture page par page — v1.4.1 publique, 100 % locale.
+// Lecture page par page — v1.4.2 publique, 100 % locale.
 // Les documents et la progression vivent dans IndexedDB, sur l'appareil.
 // Aucune donnée n'est envoyée sur le réseau.
 
@@ -204,6 +204,35 @@ async function dbDeleteDocument(docId) {
   });
 }
 
+// Recommencer un document : effacer tous les états de pages
+// (lues ET à relire) et remettre la reprise à la page 1, dans UNE
+// transaction. Les signets sont conservés. Échec = rien ne change.
+async function dbResetProgress(docId) {
+  await idbTx(['documents', 'pageStates'], 'readwrite', (tx) => {
+    const docsStore = tx.objectStore('documents');
+    const getReq = docsStore.get(docId);
+    getReq.onsuccess = () => {
+      try {
+        if (!getReq.result) throw new Error('Document introuvable');
+        docsStore.put({ ...getReq.result, lastPage: 1 });
+      } catch (err) {
+        tx.__lpppError = err;
+        try { tx.abort(); } catch { /* déjà terminée */ }
+      }
+    };
+    const statesStore = tx.objectStore('pageStates');
+    const keysReq = statesStore.index('byDoc').getAllKeys(docId);
+    keysReq.onsuccess = () => {
+      try {
+        for (const key of keysReq.result) statesStore.delete(key);
+      } catch (err) {
+        tx.__lpppError = err;
+        try { tx.abort(); } catch { /* déjà terminée */ }
+      }
+    };
+  });
+}
+
 async function dbPutStatesRange(docId, from, to, state) {
   // state === null : démarquer la plage. Une seule transaction :
   // la plage entière est appliquée ou rien ne l'est.
@@ -255,7 +284,7 @@ const app = {
    4. sw.js       : CACHE_VERSION (incrémenter) + commentaire
    5. README.md   : section de la nouvelle version
    6. manifest.webmanifest : champ "version" s'il est présent */
-const APP_VERSION = 'v1.4.1';
+const APP_VERSION = 'v1.4.2';
 const MAX_PDF_BYTES = 300 * 1024 * 1024; // au-delà, le navigateur risque de refuser le stockage
 const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3];
 const zoom = () => ZOOM_STEPS[app.zoomIndex];
@@ -1004,8 +1033,10 @@ async function renderLibrary() {
         <button class="btn btn-outline btn-map" data-action="map">▦ Carte</button>
       </div>`;
 
-    card.querySelector('[data-action="resume"]').addEventListener('click', () =>
-      openDocument(doc.id, resume || 1).catch(reportUnexpected));
+    card.querySelector('[data-action="resume"]').addEventListener('click', () => {
+      if (resume) openDocument(doc.id, resume).catch(reportUnexpected);
+      else restartDocument(doc, () => openDocument(doc.id, 1).catch(reportUnexpected));
+    });
     card.querySelector('[data-action="map"]').addEventListener('click', async () => {
       await openDocument(doc.id, resume || 1, { showMap: true }).catch(reportUnexpected);
     });
@@ -1277,6 +1308,37 @@ function deleteDocument(doc) {
     }
     await renderLibrary();
     toast('Document supprimé.');
+  };
+}
+
+// « Relire depuis le début » : recommencer réellement la lecture.
+// Confirmation d'abord ; les signets sont conservés, seule la
+// progression (lues et à relire) est démarquée, atomiquement.
+function restartDocument(doc, onDone) {
+  const dialog = $('dialog-restart');
+  $('restart-text').textContent = `« ${doc.title} » (${plural(doc.numPages, 'page')})`;
+  dialog.returnValue = '';
+  dialog.showModal();
+  dialog.onclose = async () => {
+    if (dialog.returnValue !== 'ok') return;
+    try {
+      await dbResetProgress(doc.id);
+    } catch (err) {
+      console.error(err);
+      toast('Impossible de recommencer : le stockage de l\'appareil est '
+        + 'peut-être plein. Ta progression est intacte.', 6000);
+      return;
+    }
+    if (app.doc && app.doc.id === doc.id) {
+      app.states = new Map();
+      app.session = null;
+      updateSessionUi();
+      app.doc.lastPage = 1;
+      clearSearchHighlight();
+      updateReaderUi();
+    }
+    toast('Document recommencé : toutes les pages sont à lire. Bonne relecture !', 4500);
+    if (onDone) await onDone();
   };
 }
 
@@ -1680,6 +1742,7 @@ async function markCurrentAsRead() {
 async function markCurrentAsReadInner() {
   const page = app.currentPage;
   const wasRead = app.states.get(page) === 'read';
+  const wasComplete = firstUnreadPage(app.doc.numPages, app.states) === null;
   const saved = await setPageState(page, 'read');
   if (!saved) return; // ni comptage de session, ni avance de page
 
@@ -1691,11 +1754,15 @@ async function markCurrentAsReadInner() {
   const sessionDone = app.session && app.session.done >= app.session.target;
   const isLast = page >= app.doc.numPages;
 
+  const nowComplete = firstUnreadPage(app.doc.numPages, app.states) === null;
   if (!isLast && app.currentPage === page) {
     await goToPage(page + 1);
+    if (nowComplete && !wasComplete && !sessionDone) {
+      toast('Livre terminé 🎉 Toutes les pages sont lues. Bravo !', 5000);
+    }
   } else if (isLast) {
     updateReaderUi();
-    if (!sessionDone) toast('Dernière page du livre. Bravo ! 🎉', 4500);
+    if (!sessionDone && !wasRead) toast('Dernière page du livre. Bravo ! 🎉', 4500);
   }
 
   if (sessionDone) {
@@ -1705,6 +1772,7 @@ async function markCurrentAsReadInner() {
     const resume = firstUnreadPage(app.doc.numPages, app.states);
     $('session-summary-text').textContent = resume
       ? `${target} page${target > 1 ? 's' : ''} lue${target > 1 ? 's' : ''}. ` +
+        (isLast ? 'Dernière page du livre. Bravo ! ' : '') +
         `Tu reprendras à la page ${resume}. Repose-toi, le livre t'attend.`
       : `${target} page${target > 1 ? 's' : ''} lue${target > 1 ? 's' : ''}, ` +
         'et le livre est terminé. Bravo !';
@@ -1799,6 +1867,7 @@ function markRangeDialog() {
     let end = Math.min(Math.max(1, Math.round(Number(to.value)) || start), app.doc.numPages);
     if (end < start) [start, end] = [end, start];
     const state = dialog.returnValue === 'read' ? 'read' : null;
+    const wasComplete = firstUnreadPage(app.doc.numPages, app.states) === null;
     try {
       await dbPutStatesRange(app.doc.id, start, end, state);
     } catch (err) {
@@ -1811,7 +1880,12 @@ function markRangeDialog() {
       if (state) app.states.set(page, state);
       else app.states.delete(page);
     }
-    if (app.session) {
+    const nowComplete = state === 'read' && !wasComplete
+      && firstUnreadPage(app.doc.numPages, app.states) === null;
+    if (nowComplete) {
+      if (app.session) { app.session = null; updateSessionUi(); }
+      toast('Livre terminé 🎉 Toutes les pages sont lues. Bravo !', 5000);
+    } else if (app.session) {
       app.session = null;
       updateSessionUi();
       toast(start === end
@@ -3492,8 +3566,17 @@ function bindEvents() {
   });
   $('btn-map-resume').addEventListener('click', async () => {
     const resume = firstUnreadPage(app.doc.numPages, app.states);
-    showView('reader');
-    await goToPage(resume || 1);
+    if (resume) {
+      showView('reader');
+      await goToPage(resume);
+    } else {
+      restartDocument(app.doc, async () => {
+        renderMap();
+        showView('reader');
+        app.lastRendered = null; // forcer le rendu même si déjà page 1
+        await goToPage(1);
+      });
+    }
   });
 
   document.querySelectorAll('[data-session]').forEach((chip) => {

@@ -111,7 +111,7 @@
     <footer class="app-footer">
       <p id="storage-note">Documents, progression et signets sont sauvegardés automatiquement sur cet appareil.</p>
       <p class="footer-links">
-        <span>Lecture page par page · <span id="app-version">v1.4.1</span></span>
+        <span>Lecture page par page · <span id="app-version">v1.4.2</span></span>
         <button id="btn-share" class="btn btn-ghost footer-share" type="button">↗ Partager</button>
         <a href="privacy.html">Confidentialité</a>
         <a href="https://github.com/IssiakaNGER/lecture-page-par-page/issues" target="_blank" rel="noopener noreferrer">Donner un retour</a>
@@ -272,6 +272,19 @@
       <div class="dialog-actions">
         <button value="cancel" class="btn btn-outline">Annuler</button>
         <button value="ok" class="btn btn-danger">Supprimer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dialog-restart" aria-labelledby="restart-title">
+    <form method="dialog">
+      <h3 id="restart-title">Recommencer ce document ?</h3>
+      <p id="restart-text"></p>
+      <p class="hint">Toutes les pages seront démarquées (lues et à relire)
+         et tu reprendras à la page 1. Tes signets sont conservés.</p>
+      <div class="dialog-actions">
+        <button value="cancel" class="btn btn-outline">Annuler</button>
+        <button value="ok" class="btn btn-primary">Recommencer</button>
       </div>
     </form>
   </dialog>

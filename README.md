@@ -48,6 +48,18 @@ la marques comme **lue**, et l'application te ramène toujours à la
 - **Hors ligne complet** après la première visite, **aucun compte**,
   aucune publicité, aucun suivi.
 
+## Relire depuis le début v1.4.2
+
+- **Recommencer pour de vrai** : quand un document est terminé,
+  « Relire depuis le début » (bibliothèque et carte) demande
+  confirmation puis démarque toutes les pages — lues et à relire —
+  et repart à la page 1, progression à 0 %. Les signets sont
+  conservés. Écriture atomique : en cas d'échec de stockage, rien
+  ne change.
+- **Bravo en fin de lecture** : le message apparaît à l'achèvement
+  du livre quel que soit le chemin (marquage page par page, session,
+  plage), une seule fois, et à nouveau après un recommencement.
+
 ## Grand nettoyage v1.4.1
 
 - **Libellés justes** : « document » quand c'est générique (suppression,

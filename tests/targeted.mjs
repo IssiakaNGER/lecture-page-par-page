@@ -639,6 +639,151 @@ const idbDocs=(page)=>page.evaluate(()=>new Promise((res,rej)=>{
 }
 
 
+// ===== Contexte 9 : relire depuis le début v1.4.2 =====
+{
+  const ctx=await browser.createBrowserContext(); const {page,errors}=await newPage(ctx);
+  await page.goto(BASE,{waitUntil:'networkidle0'});
+  const input=await page.$('#file-input');
+  await input.uploadFile('tests/fixtures/protocole.pdf');
+  await page.waitForFunction(()=>document.querySelectorAll('.doc-card').length===1);
+  await page.$$eval('.doc-card [data-action="resume"]',els=>els[0].click());
+  await sleep(1600);
+  // signet page 1 (doit survivre au recommencement)
+  await page.click('#btn-bookmark-page'); await sleep(400);
+  await page.type('#bookmark-name','Départ');
+  await page.$$eval('#dialog-bookmark button',els=>els.find(b=>b.value==='save').click());
+  await sleep(500);
+  // plage 1-5 lues, puis dernière page marquée : bravo
+  await page.click('#btn-range'); await sleep(400);
+  await page.evaluate(()=>{document.querySelector('#range-from').value=1;
+    document.querySelector('#range-to').value=5;});
+  await page.$$eval('#dialog-range button',els=>els.find(b=>b.value==='read').click());
+  await sleep(700);
+  await page.evaluate(()=>{document.querySelector('#goto-input').value=6;
+    document.querySelector('#goto-form').requestSubmit();});
+  await sleep(900);
+  await page.click('#btn-mark-read'); await sleep(700);
+  let toast=await page.$eval('#toast',e=>e.textContent);
+  check('v1.4.2 bravo dernière page', /Bravo/.test(toast), toast);
+  let data=await idbDocs(page);
+  check('v1.4.2 livre terminé 6/6', data.states.filter(x=>x.state==='read').length===6,
+    JSON.stringify(data.states));
+  await page.click('#btn-back-library'); await sleep(700);
+  let card=await page.$eval('.doc-card',e=>e.textContent);
+  check('v1.4.2 bibliothèque propose Relire 100%',
+    card.includes('Relire depuis le début')&&card.includes('100'), card.slice(0,160));
+  // confirmation : annuler ne change rien (petit écran + nuit)
+  await page.setViewport({width:320,height:700,isMobile:true,hasTouch:true});
+  await page.click('#view-library [data-theme-choice="night"]'); await sleep(300);
+  await page.$$eval('.doc-card [data-action="resume"]',els=>els[0].click());
+  await sleep(500);
+  const dlg=await page.evaluate(()=>({open:document.querySelector('#dialog-restart').open,
+    text:document.querySelector('#dialog-restart').textContent,
+    overflow:document.documentElement.scrollWidth-innerWidth}));
+  check('v1.4.2 confirmation claire signets conservés',
+    dlg.open&&dlg.text.includes('Recommencer ce document')
+    &&dlg.text.includes('démarquées')&&dlg.text.includes('signets sont conservés'),
+    dlg.text.slice(0,200));
+  check('v1.4.2 dialogue 320px nuit sans débordement', dlg.overflow<=0, String(dlg.overflow));
+  await page.$$eval('#dialog-restart button',els=>els.find(b=>b.value!=='ok').click());
+  await sleep(500);
+  data=await idbDocs(page);
+  check('v1.4.2 annulation sans effet', data.states.length===6, JSON.stringify(data.states));
+  await page.click('#view-library [data-theme-choice="light"]');
+  await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
+  await sleep(300);
+  // recommencer depuis la bibliothèque
+  await page.$$eval('.doc-card [data-action="resume"]',els=>els[0].click());
+  await sleep(500);
+  await page.$$eval('#dialog-restart button',els=>els.find(b=>b.value==='ok').click());
+  await sleep(1600);
+  data=await idbDocs(page);
+  const reader=await page.evaluate(()=>({page:document.querySelector('#goto-input').value,
+    status:document.querySelector('#page-status').textContent,
+    toast:document.querySelector('#toast').textContent}));
+  check('v1.4.2 recommencé : états effacés, signet conservé',
+    data.states.length===0&&data.bookmarks.length===1, JSON.stringify(data));
+  check('v1.4.2 reprise page 1 à lire', reader.page==='1'&&reader.status.includes('À lire'),
+    JSON.stringify(reader));
+  await page.click('#btn-back-library'); await sleep(700);
+  card=await page.$eval('.doc-card',e=>e.textContent);
+  check('v1.4.2 bibliothèque 0% Reprendre page 1',
+    card.includes('0 page')&&/0\s%/.test(card)&&card.includes('Reprendre · page 1'),
+    card.slice(0,180));
+  // bravo à nouveau via plage complète, puis échec de stockage simulé sur la carte
+  await page.$$eval('.doc-card [data-action="resume"]',els=>els[0].click());
+  await sleep(1600);
+  await page.click('#btn-range'); await sleep(400);
+  await page.evaluate(()=>{document.querySelector('#range-from').value=1;
+    document.querySelector('#range-to').value=6;});
+  await page.$$eval('#dialog-range button',els=>els.find(b=>b.value==='read').click());
+  await sleep(800);
+  toast=await page.$eval('#toast',e=>e.textContent);
+  check('v1.4.2 bravo à nouveau après recommencement (plage)',
+    /Livre terminé/.test(toast)&&/Bravo/.test(toast), toast);
+  await page.click('#btn-open-map'); await sleep(600);
+  const mapLabel=await page.$eval('#btn-map-resume',e=>e.textContent);
+  check('v1.4.2 carte propose Relire', mapLabel.includes('Relire depuis le début'), mapLabel);
+  await page.evaluate(()=>{window.__origDelete=IDBObjectStore.prototype.delete;
+    IDBObjectStore.prototype.delete=function(){throw new Error('échec simulé');};});
+  await page.click('#btn-map-resume'); await sleep(500);
+  await page.$$eval('#dialog-restart button',els=>els.find(b=>b.value==='ok').click());
+  await sleep(900);
+  toast=await page.$eval('#toast',e=>e.textContent);
+  data=await idbDocs(page);
+  check('v1.4.2 échec stockage : progression intacte',
+    /Impossible de recommencer/.test(toast)&&data.states.length===6,
+    toast+' | '+JSON.stringify(data.states));
+  await page.evaluate(()=>{IDBObjectStore.prototype.delete=window.__origDelete;});
+  // recommencer depuis la carte (avec un état à-relire injecté : tout doit partir)
+  await page.click('#btn-map-resume'); await sleep(500);
+  await page.evaluate(()=>new Promise((res,rej)=>{
+    const r=indexedDB.open('lecture-page-par-page');
+    r.onsuccess=()=>{const db=r.result;
+      const tx=db.transaction(['documents','pageStates'],'readwrite');
+      tx.objectStore('documents').getAll().onsuccess=e=>{
+        tx.objectStore('pageStates').put({docId:e.target.result[0].id,page:2,state:'reread'});};
+      tx.oncomplete=()=>res(); tx.onerror=()=>rej(tx.error);};
+    r.onerror=()=>rej(r.error);}));
+  await page.$$eval('#dialog-restart button',els=>els.find(b=>b.value==='ok').click());
+  await sleep(1200);
+  data=await idbDocs(page);
+  const sessHidden=await page.$eval('#session-progress',e=>e.hidden);
+  check('v1.4.2 recommencé depuis la carte : lues et à-relire effacés, signet gardé',
+    data.states.length===0&&data.bookmarks.length===1&&sessHidden, JSON.stringify(data));
+  // autre format : livre images terminé puis recommencé
+  await page.click('#btn-back-library'); await sleep(700);
+  await input.uploadFile('tests/fixtures/images/page-1.png',
+    'tests/fixtures/images/page-2.png','tests/fixtures/images/page-10.png');
+  await page.waitForFunction(()=>document.querySelectorAll('.doc-card').length===2);
+  await page.evaluate(()=>{const c=[...document.querySelectorAll('.doc-card')]
+    .find(e=>e.querySelector('.format-badge')?.textContent==='Images');
+    c.querySelector('[data-action="resume"]').click();});
+  await sleep(1400);
+  await page.click('#btn-range'); await sleep(400);
+  await page.evaluate(()=>{document.querySelector('#range-from').value=1;
+    document.querySelector('#range-to').value=3;});
+  await page.$$eval('#dialog-range button',els=>els.find(b=>b.value==='read').click());
+  await sleep(800);
+  toast=await page.$eval('#toast',e=>e.textContent);
+  check('v1.4.2 bravo livre images', /Bravo/.test(toast), toast);
+  await page.click('#btn-back-library'); await sleep(700);
+  await page.evaluate(()=>{const c=[...document.querySelectorAll('.doc-card')]
+    .find(e=>e.querySelector('.format-badge')?.textContent==='Images');
+    c.querySelector('[data-action="resume"]').click();});
+  await sleep(500);
+  await page.$$eval('#dialog-restart button',els=>els.find(b=>b.value==='ok').click());
+  await sleep(1400);
+  data=await idbDocs(page);
+  const imgDoc=data.docs.find(d=>d.numPages===3);
+  check('v1.4.2 images recommencées à zéro',
+    !data.states.some(x=>x.docId===imgDoc.id), JSON.stringify(data.states));
+  check('contexte9 zéro erreur console (hors échec simulé)',
+    errors.filter(e=>!e.includes('échec simulé')).length===0, errors.join('|'));
+  await ctx.close();
+}
+
+
 console.log(`\n[ciblés] ${pass} réussis, ${fail} échecs`);
 if(failures.length)console.log('Échecs:',failures.join(' ; '));
 await browser.close(); server.close(); process.exit(fail?1:0);
