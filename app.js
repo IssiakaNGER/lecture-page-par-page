@@ -1,4 +1,4 @@
-// Lecture page par page — v1.1.0 publique, 100 % locale.
+// Lecture page par page — v1.2.0 publique, 100 % locale.
 // Les PDF et la progression vivent dans IndexedDB, sur l'appareil.
 // Aucune donnée n'est envoyée sur le réseau.
 
@@ -16,10 +16,11 @@ const STANDARD_FONT_URL = new URL('./vendor/standard_fonts/', import.meta.url).h
                     addedAt, lastPage, lastOpenedAt }
    - pageStates : { docId, page, state: 'read' | 'reread' }
                   (absence d'enregistrement = page à lire)
+   - bookmarks  : { docId, page, name } (un signet par page et livre)
    ============================================================ */
 
 const DB_NAME = 'lecture-page-par-page';
-const DB_VERSION = 1;
+const DB_VERSION = 2; // v2 : ajout du magasin bookmarks, données v1 préservées
 let dbPromise = null;
 
 function openDb() {
@@ -33,6 +34,10 @@ function openDb() {
         }
         if (!db.objectStoreNames.contains('pageStates')) {
           const store = db.createObjectStore('pageStates', { keyPath: ['docId', 'page'] });
+          store.createIndex('byDoc', 'docId', { unique: false });
+        }
+        if (!db.objectStoreNames.contains('bookmarks')) {
+          const store = db.createObjectStore('bookmarks', { keyPath: ['docId', 'page'] });
           store.createIndex('byDoc', 'docId', { unique: false });
         }
       };
@@ -71,6 +76,13 @@ const dbPutState = (docId, page, state) =>
   idb('pageStates', 'readwrite', (s) => s.put({ docId, page, state }));
 const dbDeleteState = (docId, page) =>
   idb('pageStates', 'readwrite', (s) => s.delete([docId, page]));
+const dbGetBookmarks = (docId) =>
+  idb('bookmarks', 'readonly', (s) => s.index('byDoc').getAll(docId));
+const dbGetAllBookmarks = () => idb('bookmarks', 'readonly', (s) => s.getAll());
+const dbPutBookmark = (docId, page, name) =>
+  idb('bookmarks', 'readwrite', (s) => s.put({ docId, page, name }));
+const dbDeleteBookmark = (docId, page) =>
+  idb('bookmarks', 'readwrite', (s) => s.delete([docId, page]));
 
 // Transaction multi-magasins : tout réussit ou tout est annulé
 // (rollback IndexedDB), jamais d'état intermédiaire.
@@ -112,8 +124,13 @@ async function dbDeleteStatesForDoc(docId) {
 // sauvegarde) : suppression des anciens états, écriture des nouveaux
 // et dernière page dans UNE transaction. En cas d'échec, l'ancienne
 // progression reste intacte.
-async function dbReplaceDocProgress(doc, validStates) {
-  await idbTx(['documents', 'pageStates'], 'readwrite', (tx) => {
+async function dbReplaceDocProgress(doc, validStates, validBookmarks = null) {
+  // validBookmarks === null : ancienne sauvegarde sans signets,
+  // on préserve les signets actuels. Sinon remplacement atomique.
+  const stores = validBookmarks === null
+    ? ['documents', 'pageStates']
+    : ['documents', 'pageStates', 'bookmarks'];
+  await idbTx(stores, 'readwrite', (tx) => {
     const statesStore = tx.objectStore('pageStates');
     const req = statesStore.index('byDoc').getAllKeys(doc.id);
     req.onsuccess = () => {
@@ -124,11 +141,44 @@ async function dbReplaceDocProgress(doc, validStates) {
         }
         tx.objectStore('documents').put(doc);
       } catch (err) {
-        // Annuler : rollback complet, onabort rejettera la promesse.
         tx.__lpppError = err;
         try { tx.abort(); } catch { /* déjà terminée */ }
       }
     };
+    if (validBookmarks !== null) {
+      const bookmarksStore = tx.objectStore('bookmarks');
+      const bReq = bookmarksStore.index('byDoc').getAllKeys(doc.id);
+      bReq.onsuccess = () => {
+        try {
+          for (const key of bReq.result) bookmarksStore.delete(key);
+          for (const bm of validBookmarks) {
+            bookmarksStore.put({ docId: doc.id, page: bm.page, name: bm.name });
+          }
+        } catch (err) {
+          tx.__lpppError = err;
+          try { tx.abort(); } catch { /* déjà terminée */ }
+        }
+      };
+    }
+  });
+}
+
+// Suppression atomique d'un livre : PDF, progression et signets.
+async function dbDeleteDocument(docId) {
+  await idbTx(['documents', 'pageStates', 'bookmarks'], 'readwrite', (tx) => {
+    tx.objectStore('documents').delete(docId);
+    for (const storeName of ['pageStates', 'bookmarks']) {
+      const store = tx.objectStore(storeName);
+      const req = store.index('byDoc').getAllKeys(docId);
+      req.onsuccess = () => {
+        try {
+          for (const key of req.result) store.delete(key);
+        } catch (err) {
+          tx.__lpppError = err;
+          try { tx.abort(); } catch { /* déjà terminée */ }
+        }
+      };
+    }
   });
 }
 
@@ -154,6 +204,9 @@ const app = {
   doc: null,            // métadonnées du document ouvert
   pdf: null,            // PDFDocumentProxy PDF.js
   states: new Map(),    // page -> 'read' | 'reread'
+  bookmarks: new Map(), // page -> nom du signet
+  outline: [],          // sommaire PDF aplati [{title,page,depth}]
+  searchIndex: null,    // index texte en mémoire seulement
   currentPage: 1,
   zoomIndex: 2,         // voir ZOOM_STEPS
   session: null,        // { target, done, requested } ou null
@@ -164,7 +217,7 @@ const app = {
   fsHideTimer: null,
 };
 
-const APP_VERSION = 'v1.1.0';
+const APP_VERSION = 'v1.2.0';
 const MAX_PDF_BYTES = 300 * 1024 * 1024; // au-delà, le navigateur risque de refuser le stockage
 const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3];
 const zoom = () => ZOOM_STEPS[app.zoomIndex];
@@ -380,12 +433,21 @@ function deleteDocument(doc) {
   dialog.showModal();
   dialog.onclose = async () => {
     if (dialog.returnValue !== 'ok') return;
-    await dbDeleteStatesForDoc(doc.id);
-    await dbDeleteDoc(doc.id);
+    try {
+      await dbDeleteDocument(doc.id);
+    } catch (err) {
+      console.error(err);
+      toast('La suppression a échoué : le document est toujours là.', 6000);
+      return;
+    }
     if (app.doc && app.doc.id === doc.id) {
+      cancelSearchIndex();
       app.doc = null;
       app.pdf = null;
       app.states = new Map();
+      app.bookmarks = new Map();
+      app.outline = [];
+      app.searchIndex = null;
     }
     await renderLibrary();
     toast('Document supprimé.');
@@ -404,6 +466,7 @@ async function openDocument(docId, startPage, { showMap = false } = {}) {
   }
 
   toast('Ouverture du document…', 15000);
+  cancelSearchIndex();
   try {
     if (app.pdf) await app.pdf.destroy().catch(() => {});
     const buffer = await doc.blob.arrayBuffer();
@@ -418,8 +481,15 @@ async function openDocument(docId, startPage, { showMap = false } = {}) {
   }
 
   app.doc = doc;
-  app.states = new Map((await dbGetStates(docId)).map((st) => [st.page, st.state]));
+  const [states, bookmarks] = await Promise.all([
+    dbGetStates(docId), dbGetBookmarks(docId),
+  ]);
+  app.states = new Map(states.map((st) => [st.page, st.state]));
+  app.bookmarks = new Map(bookmarks.map((bm) => [bm.page, bm.name]));
+  app.outline = [];
+  app.searchIndex = null;
   app.session = null;
+  loadOutline(); // asynchrone, ne bloque pas l'ouverture
   updateSessionUi();
 
   doc.lastOpenedAt = Date.now();
@@ -543,9 +613,20 @@ function updateReaderUi() {
   pill.textContent = pageStatusLabel(state);
   pill.className = `status-pill${state === 'read' ? ' is-read' : state === 'reread' ? ' is-reread' : ''}`;
 
-  $('fs-page-label').textContent = `${app.currentPage} / ${app.doc.numPages}`;
+  const bookmarkName = app.bookmarks.get(app.currentPage);
+  const indicator = $('bookmark-indicator');
+  indicator.hidden = !bookmarkName;
+  indicator.textContent = bookmarkName ? `📌 ${bookmarkName}` : '';
+  $('btn-bookmark-page').setAttribute('aria-pressed', bookmarkName ? 'true' : 'false');
+  $('btn-bookmark-page').textContent = bookmarkName ? '📌 Signet ✓' : '📌 Signet';
+  $('bookmark-count').textContent = app.bookmarks.size ? `(${app.bookmarks.size})` : '';
+  const { reread } = countStates(app.states);
+  $('reread-count').textContent = reread ? `(${reread})` : '';
+  $('fs-page-label').textContent = `${app.currentPage} / ${app.doc.numPages}`
+    + (bookmarkName ? ' 📌' : '');
   $('page-canvas').setAttribute('aria-label',
-    `Page ${app.currentPage} sur ${app.doc.numPages} de ${app.doc.title}, ${pageStatusLabel(state)}`);
+    `Page ${app.currentPage} sur ${app.doc.numPages} de ${app.doc.title}, ${pageStatusLabel(state)}`
+    + (bookmarkName ? `, signet ${bookmarkName}` : ''));
   $('fs-prev').disabled = app.currentPage <= 1;
   $('fs-next').disabled = app.currentPage >= app.doc.numPages;
 }
@@ -726,6 +807,7 @@ function renderMap() {
   $('count-read').textContent = read;
   $('count-reread').textContent = reread;
   $('count-unread').textContent = app.doc.numPages - read - reread;
+  $('count-bookmarks').textContent = app.bookmarks.size;
   const resume = firstUnreadPage(app.doc.numPages, app.states);
   $('btn-map-resume').textContent = resume ? `Reprendre · page ${resume}` : 'Livre terminé 🎉';
   $('btn-map-resume').disabled = !resume;
@@ -744,12 +826,15 @@ function renderMap() {
     for (let page = start; page <= end; page += 1) {
       const state = app.states.get(page);
       const cell = document.createElement('button');
+      const bookmarkName = app.bookmarks.get(page);
       cell.className = 'map-cell'
         + (state === 'read' ? ' is-read' : state === 'reread' ? ' is-reread' : '')
-        + (page === app.currentPage ? ' is-current' : '');
+        + (page === app.currentPage ? ' is-current' : '')
+        + (bookmarkName ? ' has-bookmark' : '');
       cell.textContent = page;
       cell.setAttribute('aria-label',
-        `Page ${page}, ${pageStatusLabel(state).replace(/^[✓🔖] /, '')}`);
+        `Page ${page}, ${pageStatusLabel(state).replace(/^[✓🔖] /, '')}`
+        + (bookmarkName ? `, signet ${bookmarkName}` : ''));
       cell.addEventListener('click', async () => {
         showView('reader');
         await goToPage(page);
@@ -759,6 +844,535 @@ function renderMap() {
     container.appendChild(grid);
   }
 }
+
+/* ============================================================
+   Documents de référence : signets, recherche, à relire, sommaire
+   Tout est local. L'index de recherche vit uniquement en mémoire,
+   pour le livre ouvert, et disparaît à la fermeture/changement.
+   ============================================================ */
+
+let searchToken = 0;
+
+function openReferenceDialog(title, { searchMode = false } = {}) {
+  $('reference-title').textContent = title;
+  $('search-form').hidden = !searchMode;
+  $('reference-status').textContent = '';
+  $('reference-list').innerHTML = '';
+  const dialog = $('dialog-reference');
+  if (!dialog.open) dialog.showModal();
+  if (searchMode) setTimeout(() => $('search-input').focus(), 50);
+  return dialog;
+}
+
+function renderReferenceItems(items, emptyText) {
+  const list = $('reference-list');
+  list.innerHTML = '';
+  if (!items.length) {
+    const empty = document.createElement('p');
+    empty.className = 'reference-empty';
+    empty.textContent = emptyText;
+    list.appendChild(empty);
+    return;
+  }
+  for (const item of items) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'reference-item';
+    if (item.depth) button.style.paddingLeft = `${14 + item.depth * 18}px`;
+    const strong = document.createElement('strong');
+    strong.textContent = item.title;
+    button.appendChild(strong);
+    if (item.meta) {
+      const meta = document.createElement('span');
+      meta.className = 'ref-meta';
+      meta.textContent = ` — ${item.meta}`;
+      button.appendChild(meta);
+    }
+    if (item.excerpt) {
+      const excerpt = document.createElement('span');
+      excerpt.className = 'ref-excerpt';
+      excerpt.append(document.createTextNode(item.excerpt.before));
+      const mark = document.createElement('mark');
+      mark.textContent = item.excerpt.match;
+      excerpt.appendChild(mark);
+      excerpt.append(document.createTextNode(item.excerpt.after));
+      button.appendChild(excerpt);
+    }
+    button.setAttribute('aria-label', `${item.title}, aller à la page ${item.page}`);
+    button.addEventListener('click', async () => {
+      $('dialog-reference').close();
+      exitFullscreen();
+      showView('reader');
+      await goToPage(item.page);
+    });
+    list.appendChild(button);
+  }
+}
+
+function openBookmarksList() {
+  if (!app.doc) return;
+  openReferenceDialog('📌 Signets');
+  const items = [...app.bookmarks.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([page, name]) => ({ title: name, meta: `page ${page}`, page }));
+  $('reference-status').textContent = items.length
+    ? `${items.length} signet${items.length > 1 ? 's' : ''} dans ce document.`
+    : '';
+  renderReferenceItems(items,
+    'Aucun signet pour l\'instant. Ouvre une page importante, puis touche « 📌 Signet » pour la retrouver en un geste.');
+}
+
+function openRereadList() {
+  if (!app.doc) return;
+  openReferenceDialog('🔖 Pages à relire');
+  const items = [...app.states.entries()]
+    .filter(([, state]) => state === 'reread')
+    .sort((a, b) => a[0] - b[0])
+    .map(([page]) => {
+      const bookmark = app.bookmarks.get(page);
+      return {
+        title: bookmark ? `📌 ${bookmark}` : `Page ${page}`,
+        meta: bookmark ? `page ${page} · à relire` : 'à relire',
+        page,
+      };
+    });
+  $('reference-status').textContent = items.length
+    ? `${items.length} page${items.length > 1 ? 's' : ''} à relire.`
+    : '';
+  renderReferenceItems(items,
+    'Aucune page « à relire ». Marque une page avec le bouton « 🔖 À relire » pour la retrouver ici.');
+}
+
+function openBookmarkDialog() {
+  if (!app.doc) return;
+  const page = app.currentPage;
+  const existing = app.bookmarks.get(page);
+  const dialog = $('dialog-bookmark');
+  $('bookmark-dialog-title').textContent = existing ? 'Modifier le signet' : 'Ajouter un signet';
+  $('bookmark-page-label').textContent = `Page ${page} sur ${app.doc.numPages} — ${app.doc.title}`;
+  $('bookmark-name').value = existing || '';
+  $('btn-bookmark-delete').hidden = !existing;
+  dialog.returnValue = '';
+  dialog.showModal();
+  setTimeout(() => $('bookmark-name').select(), 50);
+  dialog.onclose = async () => {
+    if (!app.doc) return;
+    if (dialog.returnValue === 'save') {
+      const name = $('bookmark-name').value.trim().slice(0, 80) || `Page ${page}`;
+      try {
+        await dbPutBookmark(app.doc.id, page, name);
+      } catch (err) {
+        console.error(err);
+        toast('Impossible d\'enregistrer le signet : le stockage de l\'appareil '
+          + 'est peut-être plein. Rien n\'a changé.', 6000);
+        return;
+      }
+      app.bookmarks.set(page, name);
+      updateReaderUi();
+      if (!$('view-map').hidden) renderMap();
+      toast(`📌 Signet « ${name} » enregistré page ${page}.`);
+    } else if (dialog.returnValue === 'delete') {
+      try {
+        await dbDeleteBookmark(app.doc.id, page);
+      } catch (err) {
+        console.error(err);
+        toast('Impossible de supprimer le signet. Rien n\'a changé.', 6000);
+        return;
+      }
+      app.bookmarks.delete(page);
+      updateReaderUi();
+      if (!$('view-map').hidden) renderMap();
+      toast(`Signet de la page ${page} supprimé.`);
+    }
+  };
+}
+
+/* ---------- Sommaire intégré au PDF (outline) ---------- */
+
+async function resolveOutlinePage(dest) {
+  try {
+    let explicit = dest;
+    if (typeof dest === 'string') explicit = await app.pdf.getDestination(dest);
+    if (!Array.isArray(explicit) || !explicit.length) return null;
+    const ref = explicit[0];
+    if (Number.isInteger(ref)) return ref + 1;
+    const index = await app.pdf.getPageIndex(ref);
+    return index + 1;
+  } catch {
+    return null;
+  }
+}
+
+async function loadOutline() {
+  const pdf = app.pdf;
+  const docId = app.doc && app.doc.id;
+  $('btn-outline').hidden = true;
+  if (!pdf) return;
+  try {
+    const outline = await pdf.getOutline();
+    if (!outline || !outline.length || app.pdf !== pdf) return;
+    const flat = [];
+    const walk = async (items, depth) => {
+      for (const item of items || []) {
+        if (flat.length >= 500) return;
+        const page = await resolveOutlinePage(item.dest);
+        if (page && page >= 1 && page <= app.doc.numPages) {
+          flat.push({
+            title: String(item.title || `Page ${page}`).trim() || `Page ${page}`,
+            page,
+            depth: Math.min(depth, 4),
+          });
+        }
+        if (item.items && item.items.length) await walk(item.items, depth + 1);
+      }
+    };
+    await walk(outline, 0);
+    if (app.pdf !== pdf || !app.doc || app.doc.id !== docId) return;
+    app.outline = flat;
+    $('btn-outline').hidden = flat.length === 0;
+  } catch (err) {
+    console.warn('Sommaire PDF illisible :', err);
+    if (app.pdf === pdf) {
+      app.outline = [];
+      $('btn-outline').hidden = true;
+    }
+  }
+}
+
+function openOutlineList() {
+  if (!app.doc || !app.outline.length) return;
+  openReferenceDialog('☰ Sommaire du document');
+  $('reference-status').textContent = `${app.outline.length} entrée${app.outline.length > 1 ? 's' : ''} dans le sommaire intégré au PDF.`;
+  renderReferenceItems(
+    app.outline.map((item) => ({ ...item, meta: `page ${item.page}` })),
+    'Ce document ne contient pas de sommaire intégré.');
+}
+
+/* ---------- Recherche plein texte locale ---------- */
+
+// Normalisation insensible à la casse et aux accents, avec une
+// correspondance vers les positions du texte original pour les
+// extraits. Arabe : suppression des diacritiques (harakat, marques
+// coraniques, tatweel) et unification des variantes de lettres
+// (إ أ آ ٱ → ا, ى → ي, ة → ه, ؤ → و, ئ → ي).
+const ARABIC_VARIANTS = {
+  'إ': 'ا', 'أ': 'ا', 'آ': 'ا', 'ٱ': 'ا', 'ى': 'ي',
+  'ة': 'ه', 'ؤ': 'و', 'ئ': 'ي',
+};
+
+function normalizeForSearch(text) {
+  let normalized = '';
+  const map = [];
+  let originalIndex = 0;
+  const chars = [...String(text || '')];
+  const isArabic = (char) => char
+    && /[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]/.test(char);
+  for (let i = 0; i < chars.length; i += 1) {
+    const char = chars[i];
+    const start = originalIndex;
+    originalIndex += char.length;
+    // Certains PDF arabes vocalisés livrent un espace entre chaque
+    // lettre : entre deux caractères arabes, l'espace est ignoré
+    // (la requête subit la même normalisation).
+    if (/\s/u.test(char) && isArabic(normalized.slice(-1))) {
+      let next = '';
+      for (let j = i + 1; j < chars.length; j += 1) {
+        if (!/\s/u.test(chars[j])) { next = chars[j]; break; }
+      }
+      if (isArabic(next)) continue;
+    }
+    const code = char.codePointAt(0);
+    if (code < 128) { // chemin rapide ASCII, le cas le plus fréquent
+      if (code === 32 || (code >= 9 && code <= 13)) {
+        if (normalized && !normalized.endsWith(' ')) {
+          normalized += ' ';
+          map.push(start);
+        }
+      } else {
+        normalized += char.toLowerCase();
+        map.push(start);
+      }
+      continue;
+    }
+    if (char === 'ـ' // tatweel
+        || (code >= 0x064B && code <= 0x065F) // harakat
+        || code === 0x0670
+        || (code >= 0x06D6 && code <= 0x06DC)
+        || (code >= 0x06DF && code <= 0x06E4)
+        || (code >= 0x06E7 && code <= 0x06E8)
+        || (code >= 0x06EA && code <= 0x06ED)) continue;
+    if (/\s/u.test(char)) {
+      if (normalized && !normalized.endsWith(' ')) {
+        normalized += ' ';
+        map.push(start);
+      }
+      continue;
+    }
+    if (ARABIC_VARIANTS[char]) {
+      normalized += ARABIC_VARIANTS[char];
+      map.push(start);
+      continue;
+    }
+    const decomposed = char.normalize('NFKD').replace(/\p{M}/gu, '');
+    for (const piece of decomposed) {
+      // Certaines formes de présentation arabes se décomposent avec
+      // un espace parasite (ex. shadda) : l'ignorer entre lettres arabes.
+      if (/\s/u.test(piece) && isArabic(normalized.slice(-1))) continue;
+      const mapped = (ARABIC_VARIANTS[piece] || piece).toLowerCase();
+      for (const out of mapped) {
+        normalized += out;
+        map.push(start);
+      }
+    }
+  }
+  if (normalized.endsWith(' ')) {
+    normalized = normalized.slice(0, -1);
+    map.pop();
+  }
+  return { text: normalized, map };
+}
+
+function extractPageText(textContent) {
+  const items = (textContent.items || [])
+    .filter((item) => item && typeof item.str === 'string');
+  if (!items.length) return '';
+  // Sans géométrie exploitable : concaténation simple.
+  if (!items.some((item) => Array.isArray(item.transform))) {
+    return items.map((item) => item.str).join(' ')
+      .replace(/[ \t]+/g, ' ').trim();
+  }
+  // Regrouper par ligne (coordonnée y), puis remettre chaque ligne
+  // dans l'ordre logique : croissant en LTR, décroissant en RTL
+  // (arabe), car PDF.js livre souvent les glyphes en ordre visuel.
+  const lines = [];
+  for (const item of items) {
+    const y = item.transform[5] || 0;
+    const height = Math.abs(item.height || item.transform[3] || 10) || 10;
+    let line = lines.find((candidate) =>
+      Math.abs(candidate.y - y) <= Math.max(2, height * 0.5));
+    if (!line) {
+      line = { y, items: [] };
+      lines.push(line);
+    }
+    line.items.push(item);
+  }
+  lines.sort((a, b) => b.y - a.y);
+  const renderedLines = lines.map((line) => {
+    const arabicChars = line.items.reduce((sum, item) =>
+      sum + (item.str.match(/[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]/g) || []).length, 0);
+    const totalChars = line.items.reduce((sum, item) => sum + item.str.length, 0);
+    const rtl = arabicChars > totalChars * 0.35;
+    const sorted = [...line.items].sort((a, b) => rtl
+      ? (b.transform[4] || 0) - (a.transform[4] || 0)
+      : (a.transform[4] || 0) - (b.transform[4] || 0));
+    let text = '';
+    let previous = null;
+    for (const item of sorted) {
+      if (previous && text && !/\s$/.test(text) && !/^\s/.test(item.str)) {
+        const height = Math.abs(item.height || item.transform[3] || 10) || 10;
+        const gap = rtl
+          ? (previous.transform[4] || 0)
+            - ((item.transform[4] || 0) + (item.width || 0))
+          : (item.transform[4] || 0)
+            - ((previous.transform[4] || 0) + (previous.width || 0));
+        if (gap > Math.max(2, height * 0.28)) text += ' ';
+      }
+      text += item.str;
+      previous = item;
+    }
+    return text.replace(/[ \t]+/g, ' ').trim();
+  }).filter(Boolean);
+  return renderedLines.join('\n').trim();
+}
+
+function cancelSearchIndex() {
+  searchToken += 1;
+  if (app.searchIndex && !app.searchIndex.complete) {
+    app.searchIndex.cancelled = true;
+  }
+  const wrap = $('search-progress-wrap');
+  if (wrap) wrap.hidden = true;
+}
+
+function updateSearchProgress(index) {
+  if (!index || !app.doc || index.docId !== app.doc.id) return;
+  const wrap = $('search-progress-wrap');
+  if (index.complete || index.cancelled) {
+    wrap.hidden = true;
+    return;
+  }
+  wrap.hidden = false;
+  const percent = app.doc.numPages
+    ? Math.round((index.indexed / app.doc.numPages) * 100) : 100;
+  $('search-progress').setAttribute('aria-valuenow', String(percent));
+  $('search-progress-fill').style.width = `${percent}%`;
+  $('search-progress-label').textContent =
+    `Indexation locale : ${index.indexed} page${index.indexed > 1 ? 's' : ''} sur ${app.doc.numPages}… `
+    + 'Tu peux fermer et continuer à lire.';
+}
+
+function ensureSearchIndex() {
+  if (app.searchIndex && app.doc && app.searchIndex.docId === app.doc.id
+      && !app.searchIndex.cancelled) {
+    return app.searchIndex;
+  }
+  const pdf = app.pdf;
+  const doc = app.doc;
+  const token = ++searchToken;
+  const index = {
+    docId: doc.id,
+    pages: new Map(),
+    indexed: 0,
+    totalChars: 0,
+    complete: false,
+    cancelled: false,
+    promise: null,
+  };
+  app.searchIndex = index;
+  index.promise = (async () => {
+    let nextPage = 1;
+    const worker = async () => {
+      while (true) {
+        if (index.cancelled || token !== searchToken || app.pdf !== pdf) {
+          index.cancelled = true;
+          return;
+        }
+        const pageNumber = nextPage;
+        nextPage += 1;
+        if (pageNumber > doc.numPages) return;
+        try {
+          const page = await pdf.getPage(pageNumber);
+          const textContent = await page.getTextContent();
+          const text = extractPageText(textContent);
+          const normalized = normalizeForSearch(text);
+          index.pages.set(pageNumber, {
+            original: text, normalized: normalized.text, map: normalized.map,
+          });
+          index.totalChars += text.replace(/\s/g, '').length;
+          if (page.cleanup) page.cleanup();
+        } catch (err) {
+          if (index.cancelled || token !== searchToken) return;
+          console.warn(`Texte page ${pageNumber} illisible :`, err);
+          index.pages.set(pageNumber, { original: '', normalized: '', map: [] });
+        }
+        index.indexed += 1;
+        updateSearchProgress(index);
+        // Respirer régulièrement : la lecture ne doit jamais bloquer.
+        if (index.indexed % 6 === 0) {
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        }
+      }
+    };
+    // Trois pages en parallèle : PDF.js travaille dans son worker,
+    // l'interface reste fluide et l'annulation reste immédiate.
+    await Promise.all([worker(), worker(), worker()]);
+    index.complete = !index.cancelled && index.indexed >= doc.numPages;
+    updateSearchProgress(index);
+    return index;
+  })();
+  return index;
+}
+
+function searchInIndex(index, query) {
+  const needle = normalizeForSearch(query).text;
+  if (!needle) return [];
+  const results = [];
+  for (const [page, entry] of [...index.pages.entries()].sort((a, b) => a[0] - b[0])) {
+    let count = 0;
+    let firstAt = -1;
+    let from = 0;
+    while (true) {
+      const at = entry.normalized.indexOf(needle, from);
+      if (at < 0) break;
+      if (firstAt < 0) firstAt = at;
+      count += 1;
+      from = at + Math.max(1, needle.length);
+    }
+    if (!count) continue;
+    const start = entry.map[firstAt] ?? 0;
+    const end = (entry.map[firstAt + needle.length - 1] ?? start) + 1;
+    const contextStart = Math.max(0, start - 70);
+    const contextEnd = Math.min(entry.original.length, end + 90);
+    results.push({
+      title: `Page ${page}`,
+      meta: `${count} occurrence${count > 1 ? 's' : ''}`,
+      page,
+      count,
+      excerpt: {
+        before: (contextStart > 0 ? '…' : '') + entry.original.slice(contextStart, start),
+        match: entry.original.slice(start, end),
+        after: entry.original.slice(end, contextEnd)
+          + (contextEnd < entry.original.length ? '…' : ''),
+      },
+    });
+  }
+  return results;
+}
+
+async function runSearch(query) {
+  if (!app.doc || !app.pdf) return;
+  const clean = String(query || '').trim();
+  openReferenceDialog('🔍 Rechercher', { searchMode: true });
+  if (!clean) {
+    $('reference-status').textContent =
+      'Écris un mot ou une expression, par exemple « dosage ».';
+    renderReferenceItems([], 'La recherche couvre tout le document, '
+      + 'sans tenir compte des accents ni de la casse.');
+    return;
+  }
+  const index = ensureSearchIndex();
+  updateSearchProgress(index);
+  if (!index.complete) {
+    $('reference-status').textContent =
+      'Indexation locale en cours… les résultats arrivent dès qu\'elle se termine. '
+      + 'Tu peux fermer cette fenêtre et continuer à lire.';
+    renderReferenceItems([], 'Indexation en cours…');
+  }
+  await index.promise;
+  if (!app.doc || index.docId !== app.doc.id) return;
+  updateSearchProgress(index);
+
+  if (index.complete && index.totalChars < 20) {
+    $('reference-status').textContent = '';
+    renderReferenceItems([],
+      'Ce document semble scanné en image : il ne contient pas de texte '
+      + 'recherchable. Les signets et les pages « à relire » restent '
+      + 'disponibles pour retrouver tes endroits importants.');
+    return;
+  }
+
+  const results = searchInIndex(index, clean);
+  const total = results.reduce((sum, r) => sum + r.count, 0);
+  if (index.cancelled) {
+    $('reference-status').textContent =
+      `Indexation annulée après ${index.indexed} page${index.indexed > 1 ? 's' : ''} sur ${app.doc.numPages} : `
+      + `résultats partiels pour « ${clean} ». Relance la recherche pour indexer la suite.`;
+  } else {
+    $('reference-status').textContent = results.length
+      ? `${total} occurrence${total > 1 ? 's' : ''} sur ${results.length} page${results.length > 1 ? 's' : ''} pour « ${clean} ».`
+      : `Aucun résultat pour « ${clean} » dans ce document.`;
+  }
+  renderReferenceItems(results.slice(0, 200),
+    `Aucune page ne contient « ${clean} ». Essaie un mot plus court ou sans accent.`);
+  if (results.length > 200) {
+    $('reference-status').textContent += ' 200 premières pages affichées.';
+  }
+}
+
+function openSearch() {
+  if (!app.doc) return;
+  const query = $('search-input').value;
+  if (query.trim() && app.searchIndex && app.searchIndex.complete) {
+    runSearch(query);
+  } else {
+    openReferenceDialog('🔍 Rechercher', { searchMode: true });
+    $('reference-status').textContent =
+      'Écris un mot ou une expression, par exemple « dosage ».';
+    renderReferenceItems([], 'La recherche couvre tout le document, '
+      + 'sans tenir compte des accents ni de la casse.');
+  }
+}
+
 
 /* ============================================================
    Plein écran (natif si possible, sinon immersif)
@@ -818,7 +1432,7 @@ document.addEventListener('fullscreenchange', () => {
 /* ============================================================
    Sauvegarde et restauration de la progression
    Format JSON : aucun PDF, seulement titres, nombres de pages,
-   états de pages et dernière page. Réassociation par
+   états de pages, signets et dernière page. Réassociation par
    titre normalisé + nombre de pages.
    ============================================================ */
 
@@ -827,7 +1441,9 @@ const normalizeTitle = (title) => String(title || '')
   .toLowerCase().replace(/\s+/g, ' ').trim();
 
 async function exportBackup() {
-  const [docs, allStates] = await Promise.all([dbGetAllDocs(), dbGetAllStates()]);
+  const [docs, allStates, allBookmarks] = await Promise.all([
+    dbGetAllDocs(), dbGetAllStates(), dbGetAllBookmarks(),
+  ]);
   if (!docs.length) {
     toast('Ta bibliothèque est vide : rien à sauvegarder pour l\'instant.', 5000);
     return;
@@ -837,10 +1453,15 @@ async function exportBackup() {
     if (!statesByDoc.has(st.docId)) statesByDoc.set(st.docId, []);
     statesByDoc.get(st.docId).push({ page: st.page, state: st.state });
   }
+  const bookmarksByDoc = new Map();
+  for (const bm of allBookmarks) {
+    if (!bookmarksByDoc.has(bm.docId)) bookmarksByDoc.set(bm.docId, []);
+    bookmarksByDoc.get(bm.docId).push({ page: bm.page, name: bm.name });
+  }
   const backup = {
     app: 'lecture-page-par-page',
     type: 'progress-backup',
-    version: 1,
+    version: 2, // v2 : signets inclus ; les anciennes sauvegardes v1 restent acceptées
     appVersion: APP_VERSION,
     exportedAt: new Date().toISOString(),
     documents: docs.map((doc) => ({
@@ -848,6 +1469,7 @@ async function exportBackup() {
       numPages: doc.numPages,
       lastPage: doc.lastPage || 1,
       states: (statesByDoc.get(doc.id) || []).sort((a, b) => a.page - b.page),
+      bookmarks: (bookmarksByDoc.get(doc.id) || []).sort((a, b) => a.page - b.page),
     })),
   };
   const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
@@ -918,6 +1540,22 @@ async function importBackup(file) {
     const validStates = [...byPage.entries()]
       .map(([page, state]) => ({ page, state }))
       .sort((a, b) => a.page - b.page);
+    // Signets : absents (ancienne sauvegarde) = préserver les actuels ;
+    // présents = valider/dédupliquer avant remplacement atomique.
+    let validBookmarks = null;
+    if (Array.isArray(saved.bookmarks)) {
+      const byBookmarkPage = new Map();
+      for (const bm of saved.bookmarks) {
+        if (bm && Number.isInteger(bm.page)
+            && bm.page >= 1 && bm.page <= match.numPages
+            && typeof bm.name === 'string' && bm.name.trim()) {
+          byBookmarkPage.set(bm.page, bm.name.trim().slice(0, 80));
+        }
+      }
+      validBookmarks = [...byBookmarkPage.entries()]
+        .map(([page, name]) => ({ page, name }))
+        .sort((a, b) => a.page - b.page);
+    }
     const updatedDoc = { ...match };
     if (Number.isInteger(saved.lastPage)) {
       updatedDoc.lastPage = Math.min(Math.max(1, saved.lastPage), match.numPages);
@@ -926,7 +1564,7 @@ async function importBackup(file) {
     // 2) Remplacement atomique en une transaction : en cas d'échec,
     //    l'ancienne progression de ce livre reste réellement intacte.
     try {
-      await dbReplaceDocProgress(updatedDoc, validStates);
+      await dbReplaceDocProgress(updatedDoc, validStates, validBookmarks);
     } catch (err) {
       console.error(err);
       failed.push({ title: match.title });
@@ -936,9 +1574,16 @@ async function importBackup(file) {
     if (app.doc && app.doc.id === match.id) {
       app.doc.lastPage = updatedDoc.lastPage;
       app.states = new Map(validStates.map((st) => [st.page, st.state]));
+      if (validBookmarks !== null) {
+        app.bookmarks = new Map(validBookmarks.map((bm) => [bm.page, bm.name]));
+      }
       updateReaderUi();
     }
-    restored.push({ title: match.title, count: validStates.length });
+    restored.push({
+      title: match.title,
+      count: validStates.length,
+      bookmarks: validBookmarks === null ? null : validBookmarks.length,
+    });
   }
 
   await renderLibrary();
@@ -946,7 +1591,9 @@ async function importBackup(file) {
   let html = '';
   if (restored.length) {
     html += '<p>✅ Progression restaurée pour :</p><ul>'
-      + restored.map((r) => `<li><strong>${escapeHtml(r.title)}</strong> — ${r.count} page${r.count > 1 ? 's' : ''} marquée${r.count > 1 ? 's' : ''}</li>`).join('')
+      + restored.map((r) => `<li><strong>${escapeHtml(r.title)}</strong> — ${r.count} page${r.count > 1 ? 's' : ''} marquée${r.count > 1 ? 's' : ''}`
+        + (r.bookmarks === null ? '' : `, ${r.bookmarks} signet${r.bookmarks > 1 ? 's' : ''}`)
+        + '</li>').join('')
       + '</ul>';
   }
   if (failed.length) {
@@ -1141,6 +1788,25 @@ function bindEvents() {
   });
   $('btn-range').addEventListener('click', markRangeDialog);
 
+  $('btn-search').addEventListener('click', openSearch);
+  $('btn-bookmark-page').addEventListener('click', openBookmarkDialog);
+  $('btn-bookmarks').addEventListener('click', openBookmarksList);
+  $('btn-map-bookmarks').addEventListener('click', openBookmarksList);
+  $('btn-reread-list').addEventListener('click', openRereadList);
+  $('btn-outline').addEventListener('click', openOutlineList);
+  $('btn-reference-close').addEventListener('click', () => {
+    $('dialog-reference').close();
+  });
+  $('search-form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    runSearch($('search-input').value);
+  });
+  $('btn-search-cancel').addEventListener('click', () => {
+    cancelSearchIndex();
+    $('reference-status').textContent =
+      'Indexation annulée. Relance la recherche quand tu veux indexer la suite.';
+  });
+
   $('btn-fullscreen').addEventListener('click', enterFullscreen);
   $('fs-exit').addEventListener('click', exitFullscreen);
 
@@ -1165,6 +1831,11 @@ function bindEvents() {
 
   document.addEventListener('keydown', (event) => {
     if ($('view-reader').hidden) return;
+    if ((event.ctrlKey || event.metaKey) && (event.key === 'f' || event.key === 'F')) {
+      event.preventDefault();
+      openSearch();
+      return;
+    }
     if (event.target.matches('input, textarea, select')) return;
     if (document.querySelector('dialog[open]')) return;
     if (event.key === 'ArrowRight') {

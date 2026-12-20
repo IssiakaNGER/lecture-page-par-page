@@ -30,12 +30,32 @@ la marques comme **lue**, et l'application te ramène toujours à la
   la page de reprise — parfait pour un trajet.
 - **Carte du livre** : toutes les pages en grille colorée
   (lues / à relire / à lire), accès direct à chaque page.
+- **Documents de référence** : signets nommés (« Dosage »,
+  « Conduite à tenir »…), recherche plein texte 100 % locale
+  (insensible aux accents et à la casse, index en mémoire seulement),
+  liste des pages « à relire » et sommaire intégré au PDF quand il
+  existe — pour retrouver un protocole ou un manuel en quelques
+  secondes.
 - **Marquer une plage** : restaurer d'un coup une progression déjà faite
   (par exemple les pages 1 à 18).
-- **Sauvegarde de la progression** : exporter tes pages lues en JSON et
+- **Sauvegarde de la progression** : exporter tes pages lues et tes signets en JSON et
   les réimporter sur un autre téléphone ou navigateur.
 - **Hors ligne complet** après la première visite, **aucun compte**,
   aucune publicité, aucun suivi.
+
+## Nouveautés v1.2.0
+
+- **Signets nommés** : un signet par page, liste de saut direct,
+  indicateur dans le lecteur et sur la carte du livre.
+- **Recherche dans le document** : plein texte local via PDF.js,
+  extraits de contexte, nombre d'occurrences, indexation paresseuse
+  avec progression et annulation sur les gros livres. Les PDF scannés
+  sans texte l'expliquent clairement. Normalisation arabe : les
+  diacritiques sont ignorés et les variantes de lettres unifiées.
+- **Accès rapide « à relire »** et **sommaire du PDF** cliquable
+  quand le document en contient un.
+- **Sauvegarde v2** : les signets voyagent avec la progression ;
+  les anciennes sauvegardes sans signets restent acceptées.
 
 ## Nouveautés v1.1.0
 
@@ -68,9 +88,10 @@ l'avion.
 
 ## Confidentialité
 
-Tout reste **sur ton appareil** : les PDF importés et la progression
-sont stockés dans la base locale du navigateur (IndexedDB), jamais
-envoyés sur Internet. Il n'y a ni compte, ni serveur de données, ni
+Tout reste **sur ton appareil** : les PDF importés, la progression et
+les signets sont stockés dans la base locale du navigateur
+(IndexedDB), jamais envoyés sur Internet. L'index de recherche reste
+en mémoire et n'est pas enregistré. Il n'y a ni compte, ni serveur de données, ni
 statistiques. Seul le code de l'application est hébergé (GitHub Pages).
 
 Détails : [page Confidentialité](https://issiakanger.github.io/lecture-page-par-page/privacy.html).
@@ -83,8 +104,8 @@ nouvel appareil.
 ## Limites connues
 
 - PDF protégés par mot de passe : non pris en charge (message clair).
-- Pas de recherche dans le texte pour l'instant ; le rendu en image
-  convient aussi aux PDF scannés.
+- La recherche exige un PDF texte ; les PDF scannés en image restent
+  lisibles page par page, avec signets, mais sans recherche.
 - Pas de synchronisation entre appareils (c'est le prix du 100 % local) ;
   la sauvegarde JSON fait le pont.
 - La place disponible dépend du téléphone ; l'application vérifie le

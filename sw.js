@@ -4,7 +4,7 @@
 // cache à la première utilisation.
 // Pour publier une mise à jour : augmenter CACHE_VERSION ci-dessous.
 
-const CACHE_VERSION = 'lppp-v3'; // v1.1.0 publique
+const CACHE_VERSION = 'lppp-v4'; // v1.2.0 documents de référence
 
 const PRECACHE = [
   './',
