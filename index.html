@@ -25,6 +25,19 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <script>
+    // Thème appliqué avant le premier rendu (pas de flash) :
+    // préférence mémorisée, sinon réglage système.
+    (function () {
+      try {
+        var t = localStorage.getItem('lppp-theme');
+        if (t !== 'light' && t !== 'sepia' && t !== 'night') {
+          t = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'night' : 'light';
+        }
+        document.documentElement.dataset.theme = t;
+      } catch (e) { document.documentElement.dataset.theme = 'light'; }
+    })();
+  </script>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -41,6 +54,15 @@
       </div>
       <button id="btn-install" class="btn btn-gold" hidden>Installer l'application</button>
     </header>
+
+    <div class="theme-row library-theme">
+      <span class="session-label">Affichage</span>
+      <span class="theme-segmented" role="group" aria-label="Thème d'affichage">
+        <button class="chip" data-theme-choice="light" type="button">☀ Clair</button>
+        <button class="chip" data-theme-choice="sepia" type="button">📜 Sépia</button>
+        <button class="chip" data-theme-choice="night" type="button">🌙 Nuit</button>
+      </span>
+    </div>
 
     <section id="install-help" class="card install-help" hidden>
       <h2>Installer sur ton téléphone</h2>
@@ -94,7 +116,7 @@
     <footer class="app-footer">
       <p id="storage-note">Progression sauvegardée automatiquement sur cet appareil.</p>
       <p class="footer-links">
-        <span>Lecture page par page · <span id="app-version">v1.2.5</span></span>
+        <span>Lecture page par page · <span id="app-version">v1.3.0</span></span>
         <a href="privacy.html">Confidentialité</a>
         <a href="https://github.com/IssiakaNGER/lecture-page-par-page/issues" target="_blank" rel="noopener">Donner un retour</a>
         <a href="https://github.com/IssiakaNGER/lecture-page-par-page" target="_blank" rel="noopener">Code source (open source, MIT)</a>
@@ -128,6 +150,14 @@
         </span>
         <span id="session-progress" class="session-progress" hidden></span>
         <button id="btn-session-cancel" class="chip chip-cancel" hidden aria-label="Arrêter la session">✕</button>
+      </div>
+      <div class="theme-row">
+        <span class="session-label">Affichage</span>
+        <span class="theme-segmented" role="group" aria-label="Thème d'affichage">
+          <button class="chip" data-theme-choice="light" type="button">☀ Clair</button>
+          <button class="chip" data-theme-choice="sepia" type="button">📜 Sépia</button>
+          <button class="chip" data-theme-choice="night" type="button">🌙 Nuit</button>
+        </span>
       </div>
     </div>
 

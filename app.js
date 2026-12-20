@@ -1,4 +1,4 @@
-// Lecture page par page — v1.2.5 publique, 100 % locale.
+// Lecture page par page — v1.3.0 publique, 100 % locale.
 // Les PDF et la progression vivent dans IndexedDB, sur l'appareil.
 // Aucune donnée n'est envoyée sur le réseau.
 
@@ -227,10 +227,35 @@ const app = {
    4. sw.js       : CACHE_VERSION (incrémenter) + commentaire
    5. README.md   : section de la nouvelle version
    6. manifest.webmanifest : champ "version" s'il est présent */
-const APP_VERSION = 'v1.2.5';
+const APP_VERSION = 'v1.3.0';
 const MAX_PDF_BYTES = 300 * 1024 * 1024; // au-delà, le navigateur risque de refuser le stockage
 const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3];
 const zoom = () => ZOOM_STEPS[app.zoomIndex];
+
+/* Thème Clair / Sépia / Nuit (v1.3.0) : préférence locale
+   uniquement (localStorage), aucun envoi. Le thème initial est
+   posé par le script inline de index.html avant le premier rendu. */
+const THEME_COLORS = { light: '#075e54', sepia: '#75601f', night: '#0d1f1c' };
+function applyTheme(theme, { persist = true } = {}) {
+  if (!THEME_COLORS[theme]) theme = 'light';
+  document.documentElement.dataset.theme = theme;
+  document.querySelectorAll('[data-theme-choice]').forEach((btn) => {
+    const active = btn.dataset.themeChoice === theme;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', THEME_COLORS[theme]);
+  if (persist) {
+    try { localStorage.setItem('lppp-theme', theme); } catch (e) { /* stockage indisponible */ }
+  }
+}
+function initTheme() {
+  applyTheme(document.documentElement.dataset.theme || 'light', { persist: false });
+  document.querySelectorAll('[data-theme-choice]').forEach((btn) => {
+    btn.addEventListener('click', () => applyTheme(btn.dataset.themeChoice));
+  });
+}
 
 function toast(message, ms = 3200) {
   const el = $('toast');
@@ -2313,6 +2338,7 @@ function bindEvents() {
 
 async function init() {
   $('app-version').textContent = APP_VERSION;
+  initTheme();
   bindEvents();
   initInstallUi();
   await renderLibrary();

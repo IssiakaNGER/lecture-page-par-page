@@ -42,8 +42,22 @@ la marques comme **lue**, et l'application te ramène toujours à la
   les réimporter sur un autre téléphone ou navigateur. Chaque PDF est
   identifié par son empreinte SHA-256 : la progression se rattache au
   document exact, même entre deux éditions de même titre.
+- **Modes Clair, Sépia et Nuit** : interface et page PDF teintées en
+  douceur pour lire le soir sans éblouissement ; préférence mémorisée
+  sur l'appareil.
 - **Hors ligne complet** après la première visite, **aucun compte**,
   aucune publicité, aucun suivi.
+
+## Identité visuelle et modes nuit/sépia v1.3.0
+
+- **Nouveau logo** : livre ouvert ivoire et chevron doré d'avancement
+  sur fond vert profond, redessiné en vectoriel (`icons/logo.svg`) ;
+  icônes PWA, maskable, Apple et favicon régénérés, lisibles dès 16 px.
+- **Thèmes Clair / Sépia / Nuit** : sélecteur dans la bibliothèque et
+  le lecteur, préférence mémorisée localement, réglage système respecté
+  au premier lancement. La page PDF est teintée en sépia et inversée
+  en douceur en nuit (pas de noir pur), surlignage de recherche
+  toujours visible.
 
 ## Boutons de la bibliothèque v1.2.5
 

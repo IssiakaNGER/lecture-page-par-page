@@ -4,7 +4,7 @@
 // cache à la première utilisation.
 // Pour publier une mise à jour : augmenter CACHE_VERSION ci-dessous.
 
-const CACHE_VERSION = 'lppp-v9'; // v1.2.5 boutons de la bibliothèque
+const CACHE_VERSION = 'lppp-v10'; // v1.3.0 identité visuelle, modes nuit et sépia
 
 const PRECACHE = [
   './',

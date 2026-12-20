@@ -158,6 +158,61 @@ const idbDocs=(page)=>page.evaluate(()=>new Promise((res,rej)=>{
   await ctx.close();
 }
 
+// ===== Contexte 4 : thèmes Clair / Sépia / Nuit (v1.3.0) =====
+{
+  const ctx=await browser.createBrowserContext(); const {page,errors}=await newPage(ctx);
+  await page.goto(BASE,{waitUntil:'networkidle0'});
+  const input=await page.$('#file-input');
+  await input.uploadFile('tests/fixtures/protocole.pdf');
+  await page.waitForFunction(()=>document.querySelectorAll('.doc-card').length===1);
+  // bascule nuit depuis la bibliothèque
+  await page.click('.library-theme [data-theme-choice="night"]'); await sleep(300);
+  let t=await page.evaluate(()=>({theme:document.documentElement.dataset.theme,
+    stored:localStorage.getItem('lppp-theme'),
+    bg:getComputedStyle(document.body).backgroundColor,
+    active:[...document.querySelectorAll('[data-theme-choice="night"]')].every(b=>b.classList.contains('active'))}));
+  check('thème nuit appliqué + mémorisé', t.theme==='night'&&t.stored==='night'&&t.active, JSON.stringify(t));
+  check('fond nuit sombre', t.bg==='rgb(13, 31, 28)', t.bg);
+  // persistance après rechargement
+  await page.reload({waitUntil:'networkidle0'}); await sleep(600);
+  check('thème nuit restauré au lancement',
+    await page.evaluate(()=>document.documentElement.dataset.theme)==='night');
+  // lecteur en nuit : page inversée en douceur
+  await page.$$eval('.doc-card [data-action="resume"]',els=>els[0].click()); await sleep(1500);
+  const filt=await page.$eval('#page-canvas',c=>getComputedStyle(c).filter);
+  check('page PDF inversée en nuit', filt.includes('invert'), filt);
+  // sépia depuis le lecteur, synchronisé avec la bibliothèque
+  await page.click('#view-reader [data-theme-choice="sepia"]'); await sleep(300);
+  t=await page.evaluate(()=>({theme:document.documentElement.dataset.theme,
+    filt:getComputedStyle(document.querySelector('#page-canvas')).filter,
+    libActive:document.querySelector('.library-theme [data-theme-choice="sepia"]').classList.contains('active')}));
+  check('thème sépia + page teintée + sélecteurs synchronisés',
+    t.theme==='sepia'&&t.filt.includes('sepia')&&t.libActive, JSON.stringify(t));
+  // retour clair : aucun filtre
+  await page.click('#view-reader [data-theme-choice="light"]'); await sleep(300);
+  check('thème clair sans filtre',
+    await page.$eval('#page-canvas',c=>getComputedStyle(c).filter)==='none');
+  // surlignage visible en nuit (blend normal, fond jaune)
+  await page.click('#view-reader [data-theme-choice="night"]'); await sleep(300);
+  await page.click('#btn-search'); await sleep(500);
+  await page.type('#search-input','protocole');
+  await page.$$eval('#search-form button',els=>els[0].click()); await sleep(2500);
+  const items=await page.$$('.reference-item');
+  if(items.length){ await items[0].click(); await sleep(1200); }
+  const hl=await page.evaluate(()=>{const h=document.querySelector('.search-highlight');
+    return h?{blend:getComputedStyle(h).mixBlendMode,bg:getComputedStyle(h).backgroundColor}:null;});
+  check('surlignage présent et visible en nuit', !!hl&&hl.blend==='normal', JSON.stringify(hl));
+  // icônes du manifeste accessibles
+  const iconsOk=await page.evaluate(async()=>{
+    const m=await (await fetch('manifest.webmanifest')).json();
+    for(const i of m.icons){ const r=await fetch(i.src); if(!r.ok) return false; }
+    return m.icons.length>=3;});
+  check('icônes manifeste accessibles', iconsOk);
+  check('contexte4 zéro erreur console', errors.length===0, errors.join('|'));
+  await ctx.close();
+}
+
+
 console.log(`\n[ciblés] ${pass} réussis, ${fail} échecs`);
 if(failures.length)console.log('Échecs:',failures.join(' ; '));
 await browser.close(); server.close(); process.exit(fail?1:0);
