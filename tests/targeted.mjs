@@ -65,7 +65,7 @@ const idbDocs=(page)=>page.evaluate(()=>new Promise((res,rej)=>{
   data=await idbDocs(page);
   check('empreinte inconnue : aucune restauration devinée', data.states.length===1);
   const dlgX=await page.$eval('#backup-result-text',e=>e.textContent);
-  check('message empreinte ne correspond pas', dlgX.includes('empreinte'), dlgX.slice(0,160));
+  check('message édition compatible', dlgX.includes('édition compatible'), dlgX.slice(0,160));
   await page.$$eval('#dialog-backup button',els=>els[0].click()); await sleep(400);
 
   // renommer les deux exemplaires au même titre (cas réel d'ambiguïté)
@@ -294,7 +294,7 @@ const idbDocs=(page)=>page.evaluate(()=>new Promise((res,rej)=>{
   await sleep(300);
   const empty=await page.$eval('.reference-empty',e=>e.textContent).catch(()=>'');
   check('message honnête glyphes non extractibles',
-    empty.includes('aucun texte arabe extractible')||empty.includes('Aucun texte arabe extractible'),
+    empty.includes("n'est pas du texte que l'application peut lire"),
     empty);
   check('contexte6 zéro erreur console', errors.length===0, errors.join('|'));
   await ctx.close();
@@ -533,6 +533,108 @@ const idbDocs=(page)=>page.evaluate(()=>new Promise((res,rej)=>{
   check('suppression sans orphelins dérivés', orphans.pages===0&&orphans.assets===0,
     JSON.stringify(orphans));
   check('contexte7 zéro erreur console', errors.length===0, errors.join('|'));
+  await ctx.close();
+}
+
+
+// ===== Contexte 8 : grand nettoyage v1.4.1 =====
+{
+  const ctx=await browser.createBrowserContext(); const {page,errors}=await newPage(ctx);
+  await page.setViewport({width:320,height:700,isMobile:true,hasTouch:true});
+  await page.goto(BASE,{waitUntil:'networkidle0'});
+  const input=await page.$('#file-input');
+  await input.uploadFile('tests/fixtures/livre.txt');
+  await page.waitForFunction(()=>document.querySelectorAll('.doc-card').length===1);
+  let toast=await page.$eval('#toast',e=>e.textContent);
+  check('v1.4.1 import résumé succès', /1 document ajouté/.test(toast), toast);
+  await input.uploadFile('tests/fixtures/livre.txt');
+  await sleep(1500);
+  toast=await page.$eval('#toast',e=>e.textContent);
+  check('v1.4.1 doublon non réimporté',
+    await page.$$eval('.doc-card',els=>els.length)===1 && /déjà présent/.test(toast), toast);
+  await input.uploadFile('tests/fixtures/images/page-1.png');
+  await page.waitForFunction(()=>document.querySelectorAll('.doc-card').length===2);
+  toast=await page.$eval('#toast',e=>e.textContent);
+  check('v1.4.1 image unique toast succès', /1 document ajouté/.test(toast), toast);
+  // suppression : libellé générique document + signets
+  await page.$$eval('.doc-card [data-action="delete"]',els=>els[0].click());
+  await sleep(400);
+  const delText=await page.$eval('#dialog-delete',e=>e.textContent);
+  check('v1.4.1 suppression dit document/signets',
+    delText.includes('Le document, sa progression et ses signets'), delText.slice(0,160));
+  await page.$$eval('#dialog-delete button',els=>els.find(b=>b.value!=='ok').click());
+  await sleep(300);
+  // ouvrir le TXT : libellés sans ambiguïté, session bascule, 320px
+  await page.evaluate(()=>{
+    const card=[...document.querySelectorAll('.doc-card')]
+      .find(e=>e.querySelector('.format-badge')?.textContent==='Texte');
+    card.querySelector('[data-action="resume"]').click();});
+  await sleep(1400);
+  const labels=await page.evaluate(()=>({
+    bookmark:document.querySelector('#btn-bookmark-page').textContent,
+    rereadList:document.querySelector('#btn-reread-list').textContent,
+    reread:document.querySelector('#btn-reread').textContent,
+    range:document.querySelector('#btn-range').textContent,
+    overflow:document.documentElement.scrollWidth-innerWidth,
+  }));
+  check('v1.4.1 libellés lecteur sans ambiguïté',
+    labels.bookmark.includes('Ajouter un signet')
+    &&labels.rereadList.includes('Pages à relire')
+    &&labels.reread.includes('Marquer à relire')
+    &&labels.range.includes('Marquer une plage'), JSON.stringify(labels));
+  check('v1.4.1 lecteur 320px sans débordement', labels.overflow<=0, String(labels.overflow));
+  await page.$$eval('[data-session="3"]',els=>els[0].click()); await sleep(400);
+  let sess=await page.$eval('#session-progress',e=>({hidden:e.hidden,text:e.textContent}));
+  check('v1.4.1 session démarrée', !sess.hidden&&/0\/3/.test(sess.text), JSON.stringify(sess));
+  await page.$$eval('[data-session="3"]',els=>els[0].click()); await sleep(400);
+  sess=await page.$eval('#session-progress',e=>({hidden:e.hidden}));
+  check('v1.4.1 re-cliquer le chip arrête la session', sess.hidden);
+  // surlignage dérivé effacé par la fermeture du bandeau
+  await page.$eval('#btn-search',e=>e.click()); await sleep(400);
+  await page.type('#search-input','zebreunique');
+  await page.$$eval('#search-form button',els=>els[0].click());
+  await page.waitForFunction(()=>document.querySelectorAll('.reference-item').length>=1);
+  await page.$$eval('.reference-item',els=>els[0].click()); await sleep(800);
+  const marksBefore=await page.$$eval('.derived-highlight',els=>els.length);
+  await page.click('#btn-search-banner-close'); await sleep(300);
+  const marksAfter=await page.$$eval('.derived-highlight',els=>els.length);
+  check('v1.4.1 bandeau fermé efface surlignage dérivé',
+    marksBefore>=1&&marksAfter===0, `${marksBefore}->${marksAfter}`);
+  // plein écran : contrôles masqués inertes
+  await page.click('#btn-fullscreen'); await sleep(600);
+  await page.evaluate(()=>document.querySelector('#page-scroll').click());
+  await sleep(300);
+  const fs=await page.$eval('#fs-controls',e=>({
+    hidden:e.classList.contains('hidden'), inert:e.inert,
+    visibility:getComputedStyle(e).visibility,
+  }));
+  check('v1.4.1 contrôles plein écran masqués inertes',
+    fs.hidden&&fs.inert&&fs.visibility==='hidden', JSON.stringify(fs));
+  await page.evaluate(()=>document.querySelector('#page-scroll').click());
+  await sleep(300);
+  await page.click('#fs-exit'); await sleep(500);
+  // carte : un seul bouton signets avec compteur
+  await page.click('#btn-open-map'); await sleep(500);
+  const mapBtns=await page.$$eval('#view-map button',els=>els.map(e=>e.textContent.trim()));
+  check('v1.4.1 carte un seul libellé signets',
+    mapBtns.filter(t=>t.includes('Signets')).length===1, mapBtns.join('|'));
+  await page.click('#btn-map-back'); await sleep(500);
+  await page.click('#btn-back-library'); await sleep(600);
+  // sauvegarde future refusée
+  const fs2=await import('node:fs');
+  fs2.writeFileSync('tests/fixtures/backup-future.json', JSON.stringify(
+    {app:'lecture-page-par-page',type:'progress-backup',version:99,documents:[]}));
+  const binput=await page.$('#backup-input');
+  await binput.uploadFile('tests/fixtures/backup-future.json'); await sleep(800);
+  toast=await page.$eval('#toast',e=>e.textContent);
+  check('v1.4.1 sauvegarde version future refusée', /plus récente/.test(toast), toast);
+  // thème nuit : badge lisible (couleur != fond, ratio approché via luminance)
+  await page.click('#view-library [data-theme-choice="night"]'); await sleep(300);
+  const badge=await page.$eval('.format-badge',e=>{
+    const cs=getComputedStyle(e); return {color:cs.color,bg:cs.backgroundColor};});
+  check('v1.4.1 badge nuit contraste renforcé',
+    badge.color==='rgb(99, 214, 189)', JSON.stringify(badge));
+  check('contexte8 zéro erreur console', errors.length===0, errors.join('|'));
   await ctx.close();
 }
 

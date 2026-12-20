@@ -700,3 +700,53 @@ body.immersive .image-page, .reader-stage:fullscreen .image-page { margin: auto;
 :root[data-theme="night"] .derived-page { background: var(--stage); }
 :root[data-theme="night"] .derived-page img { filter: var(--page-filter); }
 :root[data-theme="sepia"] .derived-page img { filter: var(--page-filter); }
+
+/* ---------- Grand nettoyage v1.4.1 ---------- */
+:root { --green-text: var(--green); --orange-text: var(--orange); }
+:root[data-theme="night"] {
+  --green-text: #63d6bd;
+  --orange-text: #f0a35e;
+  --danger: #c63d34;
+}
+.btn-ghost, .install-help h2, .onboarding h2, .backup h2,
+.session-progress, .status-pill.is-read, .footer-links a,
+.reference-item strong, .backup-last, .format-badge,
+.derived-page h1, .derived-page h2, .derived-page h3,
+.derived-page h4, .derived-page h5, .derived-page h6,
+.derived-page th, .derived-page a { color: var(--green-text); }
+.status-pill.is-reread { color: var(--orange-text); }
+.map-cell.is-reread { background: #a85a08; border-color: #a85a08; }
+.update-toast .update-dismiss { color: var(--toast-ink); }
+.update-toast { bottom: calc(176px + env(safe-area-inset-bottom)); white-space: normal; }
+.fs-controls.hidden { opacity: 0; visibility: hidden; }
+.fs-controls.hidden .fs-btn { pointer-events: none; }
+.search-banner-close { min-height: 44px; min-width: 44px; }
+.footer-links a, .footer-share { padding: 10px 6px; min-height: 44px; display: inline-flex; align-items: center; }
+.file-input-accessible {
+  position: absolute; width: 1px; height: 1px; opacity: 0;
+  overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+.file-input-accessible:focus-visible + label {
+  outline: 3px solid var(--green); outline-offset: 2px;
+}
+.install-help { position: relative; }
+.install-help-close { position: absolute; top: 6px; right: 6px; min-width: 44px; min-height: 44px; }
+.goto-form input { width: 5ch; min-width: 52px; }
+@media (max-width: 380px) {
+  .view { padding-left: 12px; padding-right: 12px; }
+  .header-spacer { display: none; }
+  .action-row { flex-wrap: wrap; }
+  .action-row .btn { white-space: normal; flex: 1 1 30%; }
+  .backup-actions .btn { min-width: 0; white-space: normal; flex: 1 1 100%; }
+  .doc-actions .btn { white-space: normal; }
+  .dialog-actions { flex-wrap: wrap; }
+  .dialog-actions .btn { flex: 1 1 auto; }
+  .tool-btn { flex-basis: 30%; }
+  .update-toast { width: calc(100vw - 24px); justify-content: space-between; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .btn:active { transform: none; }
+}
+.action-row .btn { white-space: normal; line-height: 1.15; }
+.toast { border-radius: 24px; }
+[tabindex="-1"]:focus { outline: none; }

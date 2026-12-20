@@ -48,6 +48,24 @@ la marques comme **lue**, et l'application te ramène toujours à la
 - **Hors ligne complet** après la première visite, **aucun compte**,
   aucune publicité, aucun suivi.
 
+## Grand nettoyage v1.4.1
+
+- **Libellés justes** : « document » quand c'est générique (suppression,
+  sauvegarde, erreurs), format nommé quand c'est spécifique ; boutons
+  « Pages à relire » / « Marquer à relire » et « Ajouter un signet »
+  sans ambiguïté ; résumé unique des imports (ajoutés, doublons
+  déjà présents, refus motivés).
+- **Plein écran sûr** : les contrôles masqués ne sont plus cliquables
+  ni focalisables.
+- **Robustesse** : ouverture/suppression concurrentes et multi-onglets
+  sans résurrection de document, nettoyage des orphelins, session
+  cohérente après plage/démarquage, surlignage effacé proprement,
+  sauvegarde importée bornée et versionnée.
+- **Accessibilité** : import au clavier, focus déplacé entre vues,
+  contrastes du thème nuit corrigés, petits écrans 320 px vérifiés.
+- **Hors ligne** : modules Markdown/Word précachés, cache runtime
+  persistant, purge limitée aux caches de l'application.
+
 ## Nouveaux formats v1.4.0
 
 - **Images de pages** : sélectionne plusieurs photos/scans, ils
@@ -59,7 +77,7 @@ la marques comme **lue**, et l'application te ramène toujours à la
   l'application ; sommaire depuis les titres Markdown.
 - **Word (.docx)** : titres, listes, tableaux, images et notes
   convertis localement (mammoth). La mise en forme est simplifiée
-  pour la lecture page par page : contenu fidèle, pas facsimilé.
+  pour la lecture page par page : contenu fidèle, pas un fac-similé.
   Les anciens .doc, les macros et les fichiers chiffrés sont
   refusés avec un message clair.
 - **Même lecteur pour tout** : carte, reprise, sessions, signets,
@@ -211,7 +229,7 @@ nouvel appareil.
 - La recherche exige du texte ; les PDF scannés et les livres
   d'images restent lisibles page par page, avec signets, mais sans
   recherche.
-- Word : mise en forme simplifiée (pas de facsimilé) ; pour une mise
+- Word : mise en forme simplifiée (pas un fac-similé) ; pour une mise
   en page exacte, le PDF reste la réponse. Excel, PowerPoint et EPUB
   ne sont pas pris en charge.
 - Pas de synchronisation entre appareils (c'est le prix du 100 % local) ;
