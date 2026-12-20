@@ -116,3 +116,139 @@ pdf_cid('tests/fixtures/pua.pdf', [
       + " Deaf.", 56, 760)],
 ])
 print('ok')
+
+# --- Fixtures formats v1.4.0 : images, TXT, Markdown, DOCX ---
+import struct, zlib, zipfile
+from xml.sax.saxutils import escape as xml_escape
+
+def png(path, width, height, rgb):
+    def chunk(kind, data):
+        return (struct.pack('>I', len(data)) + kind + data
+                + struct.pack('>I', zlib.crc32(kind + data) & 0xffffffff))
+    raw = b''
+    for y in range(height):
+        row = bytearray()
+        for x in range(width):
+            shade = 235 if (x // 40 + y // 40) % 2 else 255
+            row += bytes((min(rgb[0], shade), min(rgb[1], shade), min(rgb[2], shade)))
+        raw += b'\x00' + bytes(row)
+    data = (b'\x89PNG\r\n\x1a\n'
+            + chunk(b'IHDR', struct.pack('>IIBBBBB', width, height, 8, 2, 0, 0, 0))
+            + chunk(b'IDAT', zlib.compress(raw))
+            + chunk(b'IEND', b''))
+    open(path, 'wb').write(data)
+
+os.makedirs('tests/fixtures/images', exist_ok=True)
+png('tests/fixtures/images/page-1.png', 640, 880, (225, 240, 232))
+png('tests/fixtures/images/page-2.png', 640, 880, (240, 232, 210))
+png('tests/fixtures/images/page-10.png', 640, 880, (232, 225, 245))
+
+SENTENCE = ("Lecture régulière, page après page, sans perdre le fil "
+            "du gros livre que l'on avance chaque jour. ")
+def paragraphs(marker, count=36):
+    return [f"Paragraphe {i}. Mot repère {marker}{i}. " + SENTENCE * 7
+            for i in range(1, count + 1)]
+
+txt = ("Le café du matin et le mot zebreunique ouvrent ce livre texte.\n"
+       "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ\n\n"
+       + "\n\n".join(paragraphs('txtrepere')))
+open('tests/fixtures/livre.txt', 'wb').write(txt.encode('cp1252', errors='replace')
+    if False else txt.encode('utf-8'))
+# Variante Windows-1252 (accents) pour l'encodage
+open('tests/fixtures/accents.txt', 'wb').write(
+    "Le café crème brûlée, repère accentunique.\n\n".encode('cp1252')
+    + ("\n\n".join(paragraphs('accent', 12))).encode('cp1252', errors='replace'))
+
+md = """# Livre Markdown
+
+Introduction avec **gras**, *italique*, [lien](https://example.org) et `code`.
+Mot repère markdownunique et café.
+
+<script>window.__xss = true;</script>
+<img src="https://example.org/pixel.png" onerror="window.__xss = true" alt="pixel externe">
+
+## Chapitre un
+
+""" + "\n\n".join(paragraphs('mdrepere', 18)) + """
+
+| Colonne | Valeur |
+|---|---|
+| Dosage | 10 mg |
+| Fréquence | matin |
+
+> Une citation calme pour relire.
+
+```python
+print("page par page")
+```
+
+## Chapitre deux
+
+""" + "\n\n".join(paragraphs('mdsuite', 18)) + "\n"
+open('tests/fixtures/livre.md', 'w', encoding='utf-8').write(md)
+
+def docx(path, hostile=False):
+    paras = []
+    paras.append('<w:p><w:pPr><w:pStyle w:val="Title"/></w:pPr>'
+                 '<w:r><w:t>Manuel Word de démonstration</w:t></w:r></w:p>')
+    paras.append('<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr>'
+                 '<w:r><w:t>Chapitre Word un</w:t></w:r></w:p>')
+    paras.append('<w:p><w:r><w:t xml:space="preserve">Mot repère wordunique, café et </w:t></w:r>'
+                 '<w:r><w:rPr><w:b/></w:rPr><w:t>texte en gras</w:t></w:r>'
+                 '<w:r><w:t xml:space="preserve"> avec arabe بِسْمِ ٱللَّهِ.</w:t></w:r></w:p>')
+    for text in paragraphs('wordrepere', 18):
+        paras.append(f'<w:p><w:r><w:t xml:space="preserve">{xml_escape(text)}</w:t></w:r></w:p>')
+    paras.append('<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr>'
+                 '<w:r><w:t>Chapitre Word deux</w:t></w:r></w:p>')
+    paras.append('<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Dosage</w:t></w:r></w:p></w:tc>'
+                 '<w:tc><w:p><w:r><w:t>10 mg le matin</w:t></w:r></w:p></w:tc></w:tr></w:tbl>')
+    paras.append('<w:p><w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing">'
+                 '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
+                 '<a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">'
+                 '<pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">'
+                 '<pic:nvPicPr><pic:cNvPr id="1" name="page.png" descr="Image du manuel"/></pic:nvPicPr>'
+                 '<pic:blipFill><a:blip r:embed="rId5" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/></pic:blipFill>'
+                 '<pic:spPr><a:xfrm><a:ext cx="1828800" cy="2286000"/></a:xfrm></pic:spPr>'
+                 '</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>')
+    for text in paragraphs('wordsuite', 18):
+        paras.append(f'<w:p><w:r><w:t xml:space="preserve">{xml_escape(text)}</w:t></w:r></w:p>')
+    document = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+      '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+      '<w:body>' + ''.join(paras) + '</w:body></w:document>')
+    styles = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+      '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+      '<w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/></w:style>'
+      '<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/></w:style>'
+      '</w:styles>')
+    content_types = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+      '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+      '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+      '<Default Extension="xml" ContentType="application/xml"/>'
+      '<Default Extension="png" ContentType="image/png"/>'
+      '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
+      '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>'
+      '</Types>')
+    rels = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+      '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>'
+      '</Relationships>')
+    doc_rels = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+      '<Relationship Id="rId5" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image1.png"/>'
+      '</Relationships>')
+    with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as z:
+        z.writestr('[Content_Types].xml', content_types)
+        z.writestr('_rels/.rels', rels)
+        z.writestr('word/document.xml', document)
+        z.writestr('word/styles.xml', styles)
+        z.writestr('word/_rels/document.xml.rels', doc_rels)
+        z.write('tests/fixtures/images/page-1.png', 'word/media/image1.png')
+        if hostile:
+            z.writestr('word/vbaProject.bin', b'macro hostile')
+
+docx('tests/fixtures/livre.docx')
+docx('tests/fixtures/hostile.docx', hostile=True)
+open('tests/fixtures/ancien.doc', 'wb').write(
+    bytes([0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]) + b'\x00' * 512)
+open('tests/fixtures/tableur.xlsx', 'wb').write(b'PK\x03\x04' + b'\x00' * 200)
+print('fixtures formats ok')

@@ -4,7 +4,7 @@ let ROOT = process.env.ROOT;
 const CHROME=process.env.CHROME||'/usr/bin/chromium';
 let pass=0,fail=0; const failures=[];
 const check=(n,c,x='')=>{c?pass++:(fail++,failures.push(n+' '+x),console.log('FAIL',n,x));};
-const mime={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png','.ico':'image/x-icon'};
+const mime={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png','.ico':'image/x-icon','.webp':'image/webp','.svg':'image/svg+xml'};
 const server=http.createServer((req,res)=>{let p=decodeURIComponent(new URL(req.url,'http://x').pathname); if(p.endsWith('/'))p+='index.html';
  const f=path.join(ROOT,p); if(!fs.existsSync(f)||fs.statSync(f).isDirectory()){res.writeHead(404);return res.end();}
  res.writeHead(200,{'Content-Type':mime[path.extname(f)]||'application/octet-stream','Cache-Control':'no-store'}); fs.createReadStream(f).pipe(res);});
@@ -299,6 +299,243 @@ const idbDocs=(page)=>page.evaluate(()=>new Promise((res,rej)=>{
   check('contexte6 zéro erreur console', errors.length===0, errors.join('|'));
   await ctx.close();
 }
+
+
+// ===== Contexte 7 : formats images/TXT/MD/DOCX (v1.4.0) =====
+{
+  const ctx=await browser.createBrowserContext(); const {page,errors}=await newPage(ctx);
+  const requests=[];
+  page.on('request',r=>requests.push(r.url()));
+  await page.goto(BASE,{waitUntil:'networkidle0'});
+  const input=await page.$('#file-input');
+  // PDF seul : aucun module de format chargé
+  await input.uploadFile('tests/fixtures/protocole.pdf');
+  await page.waitForFunction(()=>document.querySelectorAll('.doc-card').length===1);
+  check('chargement paresseux : PDF sans marked/mammoth/DOMPurify',
+    !requests.some(u=>/marked|mammoth|dompurify/.test(u)), requests.join(','));
+  // rejets propres
+  await input.uploadFile('tests/fixtures/ancien.doc','tests/fixtures/tableur.xlsx','tests/fixtures/hostile.docx');
+  await sleep(1800);
+  check('formats interdits/hostiles rejetés sans ajout',
+    await page.$$eval('.doc-card',els=>els.length)===1);
+  const toastText=await page.$eval('#toast',e=>e.textContent);
+  check('message de rejet clair', /macro|Excel|Word|convertis/i.test(toastText), toastText);
+  // import des 4 formats (images désordonnées : tri naturel attendu)
+  await input.uploadFile('tests/fixtures/images/page-10.png','tests/fixtures/images/page-1.png',
+    'tests/fixtures/images/page-2.png','tests/fixtures/livre.txt',
+    'tests/fixtures/livre.md','tests/fixtures/livre.docx','tests/fixtures/accents.txt');
+  await page.waitForFunction(()=>document.querySelectorAll('.doc-card').length===6,{timeout:30000});
+  const cards=await page.$$eval('.doc-card',els=>els.map(e=>e.textContent.replace(/\s+/g,' ')));
+  check('bibliothèque multi-formats + badges',
+    cards.some(t=>t.includes('Images'))&&cards.some(t=>t.includes('Texte'))
+    &&cards.some(t=>t.includes('Markdown'))&&cards.some(t=>t.includes('Word')),
+    cards.join(' | ').slice(0,300));
+  check('modules chargés seulement à l\'import des formats',
+    requests.some(u=>u.includes('marked'))&&requests.some(u=>u.includes('mammoth')));
+  let data=await page.evaluate(()=>new Promise((res,rej)=>{
+    const r=indexedDB.open('lecture-page-par-page'); r.onsuccess=()=>{
+      const db=r.result; const tx=db.transaction(['documents','derivedPages','derivedAssets'],'readonly');
+      const out={}; let n=0; const done=()=>{if(++n===3)res(out);};
+      tx.objectStore('documents').getAll().onsuccess=e=>{out.docs=e.target.result.map(d=>({title:d.title,format:d.format||'pdf',numPages:d.numPages,paginationVersion:d.paginationVersion||null,sha256:!!d.sha256,outline:(d.outline||[]).length}));done();};
+      tx.objectStore('derivedPages').getAll().onsuccess=e=>{out.pages=e.target.result.map(p=>({page:p.page,words:(p.text.match(/\S+/g)||[]).length,assetId:p.assetId||null}));done();};
+      tx.objectStore('derivedAssets').getAll().onsuccess=e=>{out.assets=e.target.result.length;done();};
+    }; r.onerror=()=>rej(r.error);}));
+  console.log('formats docs:',JSON.stringify(data.docs));
+  const imgDoc=data.docs.find(d=>d.format==='images');
+  check('livre images : 3 pages, empreinte d\'ensemble', !!imgDoc&&imgDoc.numPages===3&&imgDoc.sha256);
+  check('pages dérivées + assets stockés', data.pages.length>20&&data.assets>=4,
+    `pages=${data.pages.length} assets=${data.assets}`);
+  check('pagination stable bornée (~450 mots)',
+    data.pages.filter(p=>!p.assetId).every(p=>p.words<=760),
+    JSON.stringify(data.pages.map(p=>p.words)));
+  check('sommaires MD/DOCX présents',
+    data.docs.filter(d=>['md','docx'].includes(d.format)).every(d=>d.outline>=2),
+    JSON.stringify(data.docs));
+
+  const openCard=async(needle)=>{
+    await page.evaluate((n)=>{
+      const card=[...document.querySelectorAll('.doc-card')]
+        .find(e=>e.textContent.includes(n));
+      card.querySelector('[data-action="resume"]').click();
+    },needle);
+    await sleep(1600);
+  };
+  const search=async(q)=>{
+    await page.evaluate(()=>{const d=document.querySelector('#dialog-reference');
+      if(d.open)d.close();});
+    await sleep(200);
+    await page.$eval('#btn-search',e=>e.click()); await sleep(400);
+    await page.$eval('#search-input',e=>{e.value='';});
+    await page.type('#search-input',q);
+    await page.$$eval('#search-form button',els=>els[0].click());
+    await page.waitForFunction(()=>/occurrence|Aucun résultat|images de pages/.test(
+      document.querySelector('#reference-status').textContent
+      +(document.querySelector('.reference-empty')?.textContent||'')),{timeout:20000});
+    await sleep(300);
+    return page.evaluate(()=>({
+      status:document.querySelector('#reference-status').textContent,
+      items:[...document.querySelectorAll('.reference-item')].map(e=>e.textContent),
+      empty:document.querySelector('.reference-empty')?.textContent||'',
+    }));
+  };
+
+  // Images : lecture, signet, carte, session, recherche honnête
+  await openCard('Images');
+  check('lecteur images page affichée',
+    await page.$eval('#image-page',e=>!e.hidden&&e.naturalWidth>0));
+  check('ordre naturel page 1 d\'abord',
+    (await page.$eval('#image-page',e=>e.alt)).includes('Page 1'));
+  await page.click('#btn-bookmark-page'); await sleep(400);
+  await page.type('#bookmark-name','Photo repère');
+  await page.$$eval('#dialog-bookmark button',els=>els.find(b=>b.value==='save').click());
+  await sleep(500);
+  await page.$$eval('[data-session="1"]',els=>els[0].click()); await sleep(400);
+  await page.click('#btn-mark-read'); await sleep(900);
+  const sessionDone=await page.evaluate(()=>document.querySelector('#dialog-session').open);
+  check('session 1 page sur livre images', sessionDone);
+  await page.$$eval('#dialog-session button',els=>els.find(b=>b.value==='continue').click());
+  await sleep(400);
+  let r=await search('بسم');
+  check('recherche images : message honnête', r.empty.includes('images de pages'), r.empty);
+  await page.evaluate(()=>document.querySelector('#dialog-reference').close());
+  await page.click('#btn-open-map'); await sleep(500);
+  check('carte livre images 3 cellules',
+    await page.$$eval('.map-cell',els=>els.length)===3);
+  await page.click('#btn-back-library').catch(()=>{});
+  await page.evaluate(()=>{document.querySelector('#btn-map-back').click();});
+  await sleep(500);
+  await page.click('#btn-back-library'); await sleep(600);
+
+  // TXT : recherche accent + arabe, surlignage DOM
+  await openCard('livre');
+  // ouvrir précisément le TXT par badge
+  await page.click('#btn-back-library'); await sleep(500);
+  await page.evaluate(()=>{
+    const card=[...document.querySelectorAll('.doc-card')]
+      .find(e=>e.querySelector('.format-badge')?.textContent==='Texte'
+        && e.textContent.includes('livre'));
+    card.querySelector('[data-action="resume"]').click();});
+  await sleep(1400);
+  check('lecteur TXT page HTML',
+    await page.$eval('#derived-page',e=>!e.hidden&&e.textContent.includes('zebreunique')));
+  r=await search('cafe');
+  check('recherche TXT insensible aux accents', r.items.length>=1, r.status);
+  await page.$$eval('.reference-item',els=>els[0].click()); await sleep(900);
+  check('surlignage DOM TXT',
+    await page.$$eval('.derived-highlight',els=>els.length)>=1);
+  r=await search('بسم');
+  check('recherche arabe TXT vocalisé', r.items.length>=1, r.status);
+  await page.evaluate(()=>document.querySelector('#dialog-reference').close());
+  await page.click('#btn-back-library'); await sleep(600);
+
+  // Markdown : rendu, XSS neutralisé, sommaire, recherche
+  await page.evaluate(()=>{
+    const card=[...document.querySelectorAll('.doc-card')]
+      .find(e=>e.querySelector('.format-badge')?.textContent==='Markdown');
+    card.querySelector('[data-action="resume"]').click();});
+  await sleep(1600);
+  const mdState=await page.evaluate(()=>({
+    text:document.querySelector('#derived-page').textContent,
+    xss:window.__xss===true,
+    scripts:document.querySelectorAll('#derived-page script').length,
+    externalImgs:[...document.querySelectorAll('#derived-page img')]
+      .filter(i=>/^https?:/.test(i.getAttribute('src')||'')).length,
+    outlineHidden:document.querySelector('#btn-outline').hidden,
+  }));
+  check('Markdown rendu sans XSS ni ressource externe',
+    mdState.text.includes('markdownunique')&&!mdState.xss
+    &&mdState.scripts===0&&mdState.externalImgs===0, JSON.stringify(mdState).slice(0,200));
+  check('sommaire Markdown visible', !mdState.outlineHidden);
+  r=await search('markdownunique');
+  check('recherche Markdown', r.items.length>=1, r.status);
+  await page.$$eval('.reference-item',els=>els[0].click()); await sleep(900);
+  check('surlignage DOM Markdown',
+    await page.$$eval('.derived-highlight',els=>els.length)>=1);
+  await page.click('#btn-back-library'); await sleep(600);
+
+  // DOCX : rendu, image extraite, sommaire, recherche arabe, thèmes
+  await page.evaluate(()=>{
+    const card=[...document.querySelectorAll('.doc-card')]
+      .find(e=>e.querySelector('.format-badge')?.textContent==='Word');
+    card.querySelector('[data-action="resume"]').click();});
+  await sleep(1800);
+  check('lecteur DOCX page HTML',
+    await page.$eval('#derived-page',e=>!e.hidden&&e.textContent.includes('wordunique')));
+  r=await search('بسم');
+  check('recherche arabe DOCX', r.items.length>=1, r.status);
+  await page.evaluate(()=>document.querySelector('#dialog-reference').close());
+  // aller à la page de l'image via recherche du chapitre deux puis navigation
+  const docxImg=await page.evaluate(async()=>{
+    const total=Number(document.querySelector('#goto-input').max);
+    for(let p=1;p<=total;p++){
+      document.querySelector('#goto-input').value=p;
+      document.querySelector('#goto-form').requestSubmit();
+      await new Promise(r=>setTimeout(r,450));
+      const img=document.querySelector('#derived-page img[data-asset-id]');
+      if(img&&img.src.startsWith('blob:')) return {page:p,ok:img.naturalWidth>0};
+    }
+    return {page:0,ok:false};
+  });
+  check('image DOCX extraite et affichée (blob local)', docxImg.ok, JSON.stringify(docxImg));
+  await page.click('#view-reader [data-theme-choice="night"]'); await sleep(400);
+  check('thème nuit sur page dérivée',
+    await page.evaluate(()=>document.documentElement.dataset.theme)==='night');
+  await page.click('#view-reader [data-theme-choice="sepia"]'); await sleep(300);
+  await page.click('#view-reader [data-theme-choice="light"]'); await sleep(300);
+  await page.click('#btn-back-library'); await sleep(600);
+
+  // Sauvegarde v4 d'un livre non-PDF puis restauration après effacement
+  const client=await page.createCDPSession();
+  fs.mkdirSync('tests/fixtures/dl',{recursive:true});
+  await client.send('Page.setDownloadBehavior',{behavior:'allow',downloadPath:'tests/fixtures/dl'});
+  for(const f of fs.readdirSync('tests/fixtures/dl')) fs.unlinkSync('tests/fixtures/dl/'+f);
+  await page.click('#btn-export-backup'); await sleep(1600);
+  const dl=fs.readdirSync('tests/fixtures/dl');
+  const backup=dl.length?JSON.parse(fs.readFileSync('tests/fixtures/dl/'+dl[0],'utf8')):null;
+  check('sauvegarde v4 avec formats',
+    !!backup&&backup.version===4
+    &&backup.documents.some(d=>d.format==='docx'&&d.paginationVersion===1)
+    &&backup.documents.some(d=>d.format==='images'),
+    backup?JSON.stringify(backup.documents.map(d=>d.format)):'absente');
+  // effacer la progression du DOCX en base, restaurer, vérifier
+  await page.evaluate(()=>new Promise((res,rej)=>{
+    const r=indexedDB.open('lecture-page-par-page'); r.onsuccess=()=>{
+      const db=r.result; const tx=db.transaction(['documents','pageStates'],'readwrite');
+      tx.objectStore('documents').getAll().onsuccess=e=>{
+        const docx=e.target.result.find(d=>d.format==='docx');
+        const st=tx.objectStore('pageStates');
+        st.put({docId:docx.id,page:2,state:'read'});
+      };
+      tx.oncomplete=res; tx.onerror=()=>rej(tx.error);};}));
+  const binput=await page.$('#backup-input');
+  await binput.uploadFile('tests/fixtures/dl/'+dl[0]); await sleep(1800);
+  const dlg=await page.$eval('#backup-result-text',e=>e.textContent);
+  check('restauration sauvegarde multi-formats', dlg.includes('restaurée'), dlg.slice(0,160));
+  await page.$$eval('#dialog-backup button',els=>els[0].click()); await sleep(400);
+  // suppression atomique du livre images (pages+assets orphelins interdits)
+  await page.evaluate(()=>{
+    const card=[...document.querySelectorAll('.doc-card')]
+      .find(e=>e.querySelector('.format-badge')?.textContent==='Images');
+    card.querySelector('[data-action="delete"]').click();});
+  await sleep(500);
+  await page.$$eval('#dialog-delete button',els=>els.find(b=>b.value==='ok').click());
+  await sleep(900);
+  const orphans=await page.evaluate(()=>new Promise((res,rej)=>{
+    const r=indexedDB.open('lecture-page-par-page'); r.onsuccess=()=>{
+      const db=r.result; const tx=db.transaction(['documents','derivedPages','derivedAssets'],'readonly');
+      const out={}; let n=0; const done=()=>{if(++n===3)res(out);};
+      tx.objectStore('documents').getAll().onsuccess=e=>{out.ids=new Set(e.target.result.map(d=>d.id));done();};
+      tx.objectStore('derivedPages').getAll().onsuccess=e=>{out.pages=e.target.result;done();};
+      tx.objectStore('derivedAssets').getAll().onsuccess=e=>{out.assets=e.target.result;done();};
+    }; r.onerror=()=>rej(r.error);}).then(o=>({
+      pages:o.pages.filter(p=>!o.ids.has(p.docId)).length,
+      assets:o.assets.filter(a=>!o.ids.has(a.docId)).length})));
+  check('suppression sans orphelins dérivés', orphans.pages===0&&orphans.assets===0,
+    JSON.stringify(orphans));
+  check('contexte7 zéro erreur console', errors.length===0, errors.join('|'));
+  await ctx.close();
+}
+
 
 console.log(`\n[ciblés] ${pass} réussis, ${fail} échecs`);
 if(failures.length)console.log('Échecs:',failures.join(' ; '));

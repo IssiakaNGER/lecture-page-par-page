@@ -1,10 +1,11 @@
 // Service worker — Lecture page par page
 // Hors ligne complet après la première visite : l'app shell et PDF.js
-// sont précachés, les fichiers annexes (cmaps, polices) sont mis en
-// cache à la première utilisation.
+// sont précachés, les fichiers annexes (cmaps, polices, modules
+// Markdown/Word chargés paresseusement) sont mis en cache à la
+// première utilisation, puis disponibles hors ligne.
 // Pour publier une mise à jour : augmenter CACHE_VERSION ci-dessous.
 
-const CACHE_VERSION = 'lppp-v11'; // v1.3.1 recherche arabe robuste
+const CACHE_VERSION = 'lppp-v12'; // v1.4.0 nouveaux formats (images, TXT, Markdown, Word)
 
 const PRECACHE = [
   './',

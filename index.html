@@ -4,19 +4,19 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#075e54">
-  <meta name="description" content="Lis tes gros livres PDF page par page, marque chaque page comme lue, pose des signets nommés et recherche dans le document. Gratuit, sans compte, hors ligne : tout reste sur ton appareil.">
+  <meta name="description" content="Lis tes gros livres page par page — PDF, Word, texte, Markdown, pages photographiées — marque chaque page comme lue, pose des signets nommés et recherche dans le document. Gratuit, sans compte, hors ligne : tout reste sur ton appareil.">
   <title>Lecture page par page — un gros livre, une page à la fois</title>
   <link rel="canonical" href="https://issiakanger.github.io/lecture-page-par-page/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Lecture page par page">
   <meta property="og:title" content="Lecture page par page — un gros livre, une page à la fois">
-  <meta property="og:description" content="Ajoute un gros PDF, lis une page à la fois, marque-la comme lue et reprends toujours au bon endroit. Gratuit, sans compte, hors ligne.">
+  <meta property="og:description" content="Ajoute un gros document (PDF, Word, texte, Markdown, images de pages), lis une page à la fois, marque-la comme lue et reprends toujours au bon endroit. Gratuit, sans compte, hors ligne.">
   <meta property="og:url" content="https://issiakanger.github.io/lecture-page-par-page/">
   <meta property="og:image" content="https://issiakanger.github.io/lecture-page-par-page/icons/icon-512.png">
   <meta property="og:locale" content="fr_FR">
   <meta name="twitter:card" content="summary">
   <meta name="twitter:title" content="Lecture page par page">
-  <meta name="twitter:description" content="Un gros livre PDF, une page à la fois. Marque, reprends, avance — hors ligne et sans compte.">
+  <meta name="twitter:description" content="Un gros livre, une page à la fois. Marque, reprends, avance — hors ligne et sans compte.">
   <meta name="twitter:image" content="https://issiakanger.github.io/lecture-page-par-page/icons/icon-512.png">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/favicon.ico" sizes="16x16 32x32 48x48 64x64">
@@ -75,10 +75,10 @@
     <section id="onboarding" class="card onboarding" hidden aria-label="Comment ça marche">
       <h2>Un gros livre ne doit pas faire peur 📖</h2>
       <ol class="onboarding-steps">
-        <li><strong>Ajoute ton PDF</strong> — un Tafsir, un manuel, un roman de 800 pages… texte ou scanné.</li>
+        <li><strong>Ajoute ton document</strong> — PDF, Word, texte, Markdown ou pages photographiées : un Tafsir, un manuel, un roman de 800 pages…</li>
         <li><strong>Lis une page à la fois</strong>, puis touche « Marquer comme lue ». Petites sessions de 1, 3 ou 5 pages quand tu as un moment.</li>
         <li><strong>Reprends toujours au bon endroit</strong> : l'application te ramène à la première page non lue, et la carte du livre montre ton avancée.</li>
-        <li><strong>Consulte tes documents de référence</strong> : signets nommés, recherche dans le texte, pages « à relire » et sommaire du PDF, pour retrouver un protocole ou un manuel en quelques secondes.</li>
+        <li><strong>Consulte tes documents de référence</strong> : signets nommés, recherche dans le texte, pages « à relire » et sommaire, pour retrouver un protocole ou un manuel en quelques secondes.</li>
       </ol>
       <p class="onboarding-privacy">🔒 <strong>Aucun compte, aucun serveur.</strong> Tes livres et ta
          progression restent sur cet appareil, et tout fonctionne <strong>hors ligne</strong>,
@@ -87,14 +87,14 @@
     </section>
 
     <div class="library-actions">
-      <label class="btn btn-primary btn-big" for="file-input">＋ Ajouter un PDF</label>
-      <input id="file-input" type="file" accept="application/pdf,.pdf" multiple hidden>
-      <p class="hint">PDF texte ou scanné en image. Tes livres restent sur cet appareil, rien n'est envoyé sur Internet.</p>
+      <label class="btn btn-primary btn-big" for="file-input">＋ Ajouter un document</label>
+      <input id="file-input" type="file" accept="application/pdf,.pdf,image/jpeg,image/png,image/webp,image/gif,image/bmp,.jpg,.jpeg,.png,.webp,.gif,.bmp,.txt,.md,.markdown,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple hidden>
+      <p class="hint">PDF, Word, texte, Markdown, ou plusieurs images = un seul livre dans l'ordre des noms. Tout reste sur cet appareil, rien n'est envoyé sur Internet.</p>
     </div>
 
     <p id="library-empty" class="empty" hidden>
       Ta bibliothèque est vide pour l'instant.<br>
-      Ajoute un premier PDF, par exemple ton Tafsir, et lis-en juste une page.
+      Ajoute un premier document, par exemple ton Tafsir, et lis-en juste une page.
     </p>
 
     <section id="library-list" class="library-list" aria-live="polite"></section>
@@ -102,9 +102,9 @@
     <section class="card backup" aria-label="Sauvegarde de la progression">
       <h2>Sauvegarde de ta progression</h2>
       <p>Exporte tes pages lues et tes signets dans un petit fichier, puis importe-le sur un
-         autre téléphone ou navigateur pour retrouver ta place. Les PDF
+         autre téléphone ou navigateur pour retrouver ta place. Les documents
          eux-mêmes ne sont pas dans la sauvegarde : réimporte-les d'abord,
-         la progression se rattache au PDF exact grâce à son empreinte.</p>
+         la progression se rattache au document exact grâce à son empreinte.</p>
       <p id="backup-last" class="backup-last" role="status"></p>
       <div class="backup-actions">
         <button id="btn-export-backup" class="btn btn-outline" type="button">⬇ Exporter la progression</button>
@@ -116,7 +116,7 @@
     <footer class="app-footer">
       <p id="storage-note">Progression sauvegardée automatiquement sur cet appareil.</p>
       <p class="footer-links">
-        <span>Lecture page par page · <span id="app-version">v1.3.1</span></span>
+        <span>Lecture page par page · <span id="app-version">v1.4.0</span></span>
         <a href="privacy.html">Confidentialité</a>
         <a href="https://github.com/IssiakaNGER/lecture-page-par-page/issues" target="_blank" rel="noopener">Donner un retour</a>
         <a href="https://github.com/IssiakaNGER/lecture-page-par-page" target="_blank" rel="noopener">Code source (open source, MIT)</a>
@@ -171,6 +171,8 @@
       <div id="page-scroll" class="page-scroll">
         <div id="page-wrap" class="page-wrap">
           <canvas id="page-canvas" role="img" aria-label="Page du document"></canvas>
+          <article id="derived-page" class="derived-page" hidden></article>
+          <img id="image-page" class="image-page" alt="" hidden>
           <div id="highlight-layer" class="highlight-layer" aria-hidden="true"></div>
         </div>
         <p id="page-loading" class="page-loading" hidden>Chargement de la page…</p>

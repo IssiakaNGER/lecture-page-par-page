@@ -1,5 +1,5 @@
-// Lecture page par page — v1.3.1 publique, 100 % locale.
-// Les PDF et la progression vivent dans IndexedDB, sur l'appareil.
+// Lecture page par page — v1.4.0 publique, 100 % locale.
+// Les documents et la progression vivent dans IndexedDB, sur l'appareil.
 // Aucune donnée n'est envoyée sur le réseau.
 
 import * as pdfjsLib from './vendor/pdf.min.mjs';
@@ -13,14 +13,20 @@ const STANDARD_FONT_URL = new URL('./vendor/standard_fonts/', import.meta.url).h
 /* ============================================================
    IndexedDB
    - documents  : { id, title, fileName, size, numPages, blob,
-                    addedAt, lastPage, lastOpenedAt, sha256? }
+                    addedAt, lastPage, lastOpenedAt, sha256?,
+                    format?, paginationVersion?, outline? }
+                    (format absent = 'pdf', documents d'avant v1.4)
+   - derivedPages : { docId, page, html, text, assetId? }
+                    pages figées à l'import (TXT/MD/DOCX/images)
+   - derivedAssets : { docId, assetId, blob, mime, name? }
+                    images de pages et images extraites d'un DOCX
    - pageStates : { docId, page, state: 'read' | 'reread' }
                   (absence d'enregistrement = page à lire)
    - bookmarks  : { docId, page, name } (un signet par page et livre)
    ============================================================ */
 
 const DB_NAME = 'lecture-page-par-page';
-const DB_VERSION = 2; // v2 : ajout du magasin bookmarks, données v1 préservées
+const DB_VERSION = 3; // v3 : pages/assets dérivés (formats v1.4), données v1/v2 préservées
 let dbPromise = null;
 
 function openDb() {
@@ -38,6 +44,14 @@ function openDb() {
         }
         if (!db.objectStoreNames.contains('bookmarks')) {
           const store = db.createObjectStore('bookmarks', { keyPath: ['docId', 'page'] });
+          store.createIndex('byDoc', 'docId', { unique: false });
+        }
+        if (!db.objectStoreNames.contains('derivedPages')) {
+          const store = db.createObjectStore('derivedPages', { keyPath: ['docId', 'page'] });
+          store.createIndex('byDoc', 'docId', { unique: false });
+        }
+        if (!db.objectStoreNames.contains('derivedAssets')) {
+          const store = db.createObjectStore('derivedAssets', { keyPath: ['docId', 'assetId'] });
           store.createIndex('byDoc', 'docId', { unique: false });
         }
       };
@@ -83,6 +97,22 @@ const dbPutBookmark = (docId, page, name) =>
   idb('bookmarks', 'readwrite', (s) => s.put({ docId, page, name }));
 const dbDeleteBookmark = (docId, page) =>
   idb('bookmarks', 'readwrite', (s) => s.delete([docId, page]));
+const dbGetDerivedPages = (docId) =>
+  idb('derivedPages', 'readonly', (s) => s.index('byDoc').getAll(docId));
+const dbGetDerivedAsset = (docId, assetId) =>
+  idb('derivedAssets', 'readonly', (s) => s.get([docId, assetId]));
+
+// Import atomique d'un livre converti : document, pages dérivées et
+// assets dans UNE transaction. Échec = rien n'est ajouté.
+async function dbPutDocumentBundle(doc, pages = [], assets = []) {
+  await idbTx(['documents', 'derivedPages', 'derivedAssets'], 'readwrite', (tx) => {
+    tx.objectStore('documents').put(doc);
+    const pagesStore = tx.objectStore('derivedPages');
+    for (const page of pages) pagesStore.put({ docId: doc.id, ...page });
+    const assetsStore = tx.objectStore('derivedAssets');
+    for (const asset of assets) assetsStore.put({ docId: doc.id, ...asset });
+  });
+}
 
 // Transaction multi-magasins : tout réussit ou tout est annulé
 // (rollback IndexedDB), jamais d'état intermédiaire.
@@ -163,11 +193,14 @@ async function dbReplaceDocProgress(doc, validStates, validBookmarks = null) {
   });
 }
 
-// Suppression atomique d'un livre : PDF, progression et signets.
+// Suppression atomique d'un livre : document, progression, signets,
+// pages dérivées et assets.
 async function dbDeleteDocument(docId) {
-  await idbTx(['documents', 'pageStates', 'bookmarks'], 'readwrite', (tx) => {
+  await idbTx(
+    ['documents', 'pageStates', 'bookmarks', 'derivedPages', 'derivedAssets'],
+    'readwrite', (tx) => {
     tx.objectStore('documents').delete(docId);
-    for (const storeName of ['pageStates', 'bookmarks']) {
+    for (const storeName of ['pageStates', 'bookmarks', 'derivedPages', 'derivedAssets']) {
       const store = tx.objectStore(storeName);
       const req = store.index('byDoc').getAllKeys(docId);
       req.onsuccess = () => {
@@ -202,7 +235,10 @@ const $ = (id) => document.getElementById(id);
 
 const app = {
   doc: null,            // métadonnées du document ouvert
-  pdf: null,            // PDFDocumentProxy PDF.js
+  pdf: null,            // PDFDocumentProxy PDF.js (format pdf)
+  derivedPages: [],     // pages figées (TXT/MD/DOCX/images)
+  assetUrls: new Map(), // assetId -> object URL (session du livre)
+  imageUrl: null,       // object URL de l'image de page affichée
   states: new Map(),    // page -> 'read' | 'reread'
   bookmarks: new Map(), // page -> nom du signet
   outline: [],          // sommaire PDF aplati [{title,page,depth}]
@@ -227,7 +263,7 @@ const app = {
    4. sw.js       : CACHE_VERSION (incrémenter) + commentaire
    5. README.md   : section de la nouvelle version
    6. manifest.webmanifest : champ "version" s'il est présent */
-const APP_VERSION = 'v1.3.1';
+const APP_VERSION = 'v1.4.0';
 const MAX_PDF_BYTES = 300 * 1024 * 1024; // au-delà, le navigateur risque de refuser le stockage
 const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3];
 const zoom = () => ZOOM_STEPS[app.zoomIndex];
@@ -296,6 +332,572 @@ function showView(name) {
 }
 
 /* ============================================================
+   Formats v1.4.0 : images, TXT, Markdown, Word .docx
+   Conversion 100 % locale à l'import vers des pages stables
+   (~450 mots, figées) : le lecteur, la carte, les signets et la
+   recherche restent les mêmes que pour le PDF. Les bibliothèques
+   (marked, DOMPurify, mammoth) sont vendorées et chargées
+   paresseusement, seulement à l'import du format concerné.
+   ============================================================ */
+
+const PAGINATION_VERSION = 1;
+const FORMAT_LABELS = {
+  pdf: 'PDF', images: 'Images', txt: 'Texte', md: 'Markdown', docx: 'Word',
+};
+const docFormat = (doc) => (doc && doc.format) || 'pdf';
+const MAX_TEXT_BYTES = 20 * 1024 * 1024;
+const MAX_DOCX_BYTES = 50 * 1024 * 1024;
+const MAX_IMAGE_BYTES = 30 * 1024 * 1024;
+const MAX_IMAGE_PIXELS = 40 * 1000 * 1000;
+const MAX_DERIVED_PAGES = 5000;
+const MAX_DERIVED_CHARS = 12 * 1000 * 1000;
+
+const newDocId = () => (crypto.randomUUID
+  ? crypto.randomUUID() : `doc-${Date.now()}-${Math.random()}`);
+const titleFromFileName = (name) => String(name || '')
+  .replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').replace(/\s+/g, ' ')
+  .trim() || 'Document';
+const fileExtension = (name) => {
+  const match = String(name || '').toLowerCase().match(/\.([a-z0-9]+)$/);
+  return match ? match[1] : '';
+};
+
+async function fileSignature(file) {
+  const bytes = new Uint8Array(await file.slice(0, 16).arrayBuffer());
+  const starts = (...vals) => vals.every((v, i) => bytes[i] === v);
+  const ascii = (from, len) => String.fromCharCode(...bytes.slice(from, from + len));
+  if (starts(0x25, 0x50, 0x44, 0x46)) return 'pdf'; // %PDF
+  if (starts(0xFF, 0xD8, 0xFF)) return 'jpeg';
+  if (starts(0x89, 0x50, 0x4E, 0x47)) return 'png';
+  if (ascii(0, 4) === 'RIFF' && ascii(8, 4) === 'WEBP') return 'webp';
+  if (ascii(0, 4) === 'GIF8') return 'gif';
+  if (ascii(0, 2) === 'BM') return 'bmp';
+  if (starts(0x50, 0x4B, 0x03, 0x04) || starts(0x50, 0x4B, 0x05, 0x06)) return 'zip';
+  if (starts(0xD0, 0xCF, 0x11, 0xE0)) return 'ole'; // .doc/.xls anciens
+  return 'unknown';
+}
+
+const IMAGE_EXTENSIONS = {
+  jpg: 'jpeg', jpeg: 'jpeg', png: 'png', webp: 'webp', gif: 'gif', bmp: 'bmp',
+};
+const UNSUPPORTED_HINTS = {
+  doc: 'les anciens fichiers Word .doc ne sont pas pris en charge : convertis-le en .docx ou en PDF',
+  docm: 'les documents Word à macros ne sont pas acceptés : enregistre une copie .docx sans macros, ou un PDF',
+  xls: 'les tableurs Excel ne sont pas pris en charge : exporte le document en PDF pour le lire page par page',
+  xlsx: 'les tableurs Excel ne sont pas pris en charge : exporte le document en PDF pour le lire page par page',
+  xlsm: 'les tableurs Excel à macros ne sont pas acceptés',
+  ppt: 'les anciennes présentations .ppt ne sont pas prises en charge : convertis-la en PDF',
+  pptx: 'les présentations PowerPoint ne sont pas prises en charge : exporte-la en PDF',
+  epub: 'les livres EPUB ne sont pas encore pris en charge : le PDF reste le format livre recommandé',
+  odt: 'les documents OpenDocument ne sont pas encore pris en charge : exporte-le en PDF ou en .docx',
+  rtf: 'les fichiers RTF ne sont pas encore pris en charge : convertis-le en PDF ou en texte',
+  html: 'les fichiers HTML ne sont pas pris en charge : enregistre la page en PDF',
+  htm: 'les fichiers HTML ne sont pas pris en charge : enregistre la page en PDF',
+  heic: 'les photos HEIC ne sont pas lisibles partout : convertis-les en JPG',
+  heif: 'les photos HEIF ne sont pas lisibles partout : convertis-les en JPG',
+  csv: 'les fichiers CSV ne sont pas pris en charge',
+};
+
+// Classe un fichier : format reconnu, ou raison claire du refus.
+// Extension d'abord (le type MIME est peu fiable sur Android),
+// signature ensuite quand le format en possède une.
+async function classifyFile(file) {
+  const ext = fileExtension(file.name);
+  if (UNSUPPORTED_HINTS[ext]) return { error: UNSUPPORTED_HINTS[ext] };
+  const signature = await fileSignature(file).catch(() => 'unknown');
+  if (ext === 'pdf' || signature === 'pdf') {
+    if (signature !== 'pdf') {
+      return { error: 'ce fichier porte l\'extension .pdf mais n\'est pas un vrai PDF' };
+    }
+    return { format: 'pdf' };
+  }
+  if (IMAGE_EXTENSIONS[ext]) {
+    if (signature !== IMAGE_EXTENSIONS[ext]) {
+      return { error: 'cette image semble corrompue ou son extension ne correspond pas à son contenu' };
+    }
+    return { format: 'images' };
+  }
+  if (ext === 'docx') {
+    if (signature !== 'zip') {
+      return { error: 'ce fichier .docx est illisible (archive absente ou corrompue)' };
+    }
+    return { format: 'docx' };
+  }
+  if (ext === 'txt' || ext === 'md' || ext === 'markdown') {
+    if (['pdf', 'zip', 'ole', 'jpeg', 'png', 'webp', 'gif', 'bmp'].includes(signature)) {
+      return { error: 'ce fichier n\'est pas du texte malgré son extension' };
+    }
+    return { format: ext === 'txt' ? 'txt' : 'md' };
+  }
+  if (signature === 'ole') {
+    return { error: 'les anciens formats Office binaires ne sont pas pris en charge : convertis le fichier en PDF' };
+  }
+  return {
+    error: 'format non pris en charge (acceptés : PDF, images de pages, '
+      + 'texte .txt, Markdown .md, Word .docx)',
+  };
+}
+
+/* ---------- Chargement paresseux des bibliothèques ---------- */
+
+const lazyLibs = {};
+function loadDomPurify() {
+  if (!lazyLibs.dompurify) {
+    lazyLibs.dompurify = import('./vendor/formats/dompurify.mjs')
+      .then((mod) => mod.default);
+  }
+  return lazyLibs.dompurify;
+}
+function loadMarked() {
+  if (!lazyLibs.marked) {
+    lazyLibs.marked = import('./vendor/formats/marked.mjs')
+      .then((mod) => mod.marked || mod.default);
+  }
+  return lazyLibs.marked;
+}
+function loadMammoth() {
+  if (!lazyLibs.mammoth) {
+    lazyLibs.mammoth = new Promise((resolve, reject) => {
+      if (window.mammoth) { resolve(window.mammoth); return; }
+      const script = document.createElement('script');
+      script.src = new URL('./vendor/formats/mammoth.js', import.meta.url).href;
+      script.onload = () => (window.mammoth
+        ? resolve(window.mammoth)
+        : reject(new Error('mammoth indisponible')));
+      script.onerror = () => reject(new Error(
+        'le module Word n\'a pas pu se charger (première utilisation : '
+        + 'une connexion est nécessaire, ensuite il reste hors ligne)'));
+      document.head.appendChild(script);
+    });
+  }
+  return lazyLibs.mammoth;
+}
+
+// Assainissement strict : aucun script, aucun formulaire, aucune
+// ressource externe. Les liens http(s) restent cliquables mais ne
+// sont jamais préchargés ; les images externes sont retirées
+// (hors ligne et zéro suivi), seules les images extraites d'un
+// DOCX (data-asset-id) survivent.
+async function sanitizeHtml(html) {
+  const DOMPurify = await loadDomPurify();
+  const clean = DOMPurify.sanitize(String(html || ''), {
+    ALLOWED_TAGS: ['p', 'br', 'hr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
+      'ul', 'ol', 'li', 'blockquote', 'pre', 'code', 'em', 'strong', 'b',
+      'i', 'u', 's', 'sub', 'sup', 'a', 'img', 'table', 'thead', 'tbody',
+      'tfoot', 'tr', 'th', 'td', 'caption', 'figure', 'figcaption',
+      'span', 'div', 'section', 'article', 'dl', 'dt', 'dd'],
+    ALLOWED_ATTR: ['href', 'title', 'alt', 'colspan', 'rowspan',
+      'dir', 'lang', 'data-asset-id'],
+    FORBID_TAGS: ['script', 'style', 'iframe', 'form', 'object', 'embed',
+      'link', 'meta', 'base', 'svg', 'math', 'video', 'audio', 'source'],
+    FORBID_ATTR: ['style', 'class', 'id', 'srcset'],
+  });
+  const template = document.createElement('template');
+  template.innerHTML = clean;
+  template.content.querySelectorAll('a').forEach((a) => {
+    const href = a.getAttribute('href') || '';
+    if (/^https?:\/\//i.test(href)) {
+      a.setAttribute('target', '_blank');
+      a.setAttribute('rel', 'noopener noreferrer');
+    } else {
+      a.removeAttribute('href'); // ancres internes et schémas exotiques
+    }
+  });
+  template.content.querySelectorAll('img').forEach((img) => {
+    if (!img.dataset.assetId) {
+      const alt = img.getAttribute('alt');
+      const note = document.createElement('span');
+      note.className = 'derived-image-note';
+      note.textContent = alt ? `🖼 ${alt}` : '🖼 (image non incluse)';
+      img.replaceWith(note);
+    } else {
+      img.removeAttribute('src');
+      img.setAttribute('loading', 'lazy');
+    }
+  });
+  return template.innerHTML;
+}
+
+/* ---------- Pagination stable (~450 mots) ---------- */
+
+const countWords = (text) => (String(text || '').match(/\S+/g) || []).length;
+
+function splitSentences(text) {
+  const parts = String(text).match(/[^.!?…。！？]+[.!?…。！？]+["»”’)]*\s*|[^.!?…。！？]+$/g);
+  return (parts || [text]).map((part) => part.trim()).filter(Boolean);
+}
+
+// Découpe un bloc trop long aux phrases, puis aux mots si une
+// phrase elle-même dépasse la cible. Jamais au milieu d'un mot.
+function splitLongText(text, target = 450) {
+  const chunks = [];
+  let current = '';
+  let currentWords = 0;
+  const push = () => {
+    if (current.trim()) chunks.push(current.trim());
+    current = '';
+    currentWords = 0;
+  };
+  for (const sentence of splitSentences(text)) {
+    const words = sentence.split(/\s+/).filter(Boolean);
+    if (words.length > target) {
+      push();
+      for (let i = 0; i < words.length; i += target) {
+        chunks.push(words.slice(i, i + target).join(' '));
+      }
+      continue;
+    }
+    if (currentWords && currentWords + words.length > target) push();
+    current += (current ? ' ' : '') + sentence;
+    currentWords += words.length;
+  }
+  push();
+  return chunks.length ? chunks : [String(text || '')];
+}
+
+function blocksFromHtml(html) {
+  const template = document.createElement('template');
+  template.innerHTML = html;
+  const blocks = [];
+  const walk = (node) => {
+    for (const child of [...node.childNodes]) {
+      if (child.nodeType === Node.TEXT_NODE) {
+        const text = child.textContent.trim();
+        if (text) blocks.push({ tag: 'p', html: `<p dir="auto">${escapeHtml(text)}</p>`, text });
+        continue;
+      }
+      if (child.nodeType !== Node.ELEMENT_NODE) continue;
+      const tag = child.tagName.toLowerCase();
+      if (['div', 'section', 'article', 'main', 'figure'].includes(tag)
+          && child.querySelector('p,h1,h2,h3,h4,h5,h6,ul,ol,table,blockquote,pre')) {
+        walk(child);
+        continue;
+      }
+      const text = (child.textContent || '').replace(/\s+/g, ' ').trim();
+      const hasImage = Boolean(child.querySelector && child.querySelector('img'));
+      if (!text && !hasImage && tag !== 'hr') continue;
+      if (!child.hasAttribute('dir')) child.setAttribute('dir', 'auto');
+      blocks.push({
+        tag,
+        html: child.outerHTML,
+        text,
+        heading: /^h[1-6]$/.test(tag) ? Number(tag[1]) : 0,
+        heavy: hasImage || tag === 'table' || tag === 'pre',
+      });
+    }
+  };
+  walk(template.content);
+  return blocks;
+}
+
+// Un bloc énorme (paragraphe de plusieurs milliers de mots, très
+// grand tableau) est découpé proprement ; la mise en forme inline
+// d'un paragraphe découpé est simplifiée, le texte est intact.
+function expandLargeBlocks(blocks) {
+  const out = [];
+  for (const block of blocks) {
+    const words = countWords(block.text);
+    if (block.tag === 'table' && words > 700) {
+      const template = document.createElement('template');
+      template.innerHTML = block.html;
+      const table = template.content.querySelector('table');
+      const rows = table ? [...table.querySelectorAll('tr')] : [];
+      const header = rows.length && rows[0].querySelector('th') ? rows[0] : null;
+      const bodyRows = header ? rows.slice(1) : rows;
+      for (let i = 0; i < bodyRows.length; i += 40) {
+        const chunk = bodyRows.slice(i, i + 40);
+        const html = '<div class="derived-table-wrap"><table dir="auto">'
+          + (header ? `<thead>${header.outerHTML}</thead>` : '')
+          + `<tbody>${chunk.map((r) => r.outerHTML).join('')}</tbody></table></div>`;
+        out.push({
+          tag: 'table', html, heavy: true,
+          text: chunk.map((r) => r.textContent.replace(/\s+/g, ' ').trim()).join('\n'),
+        });
+      }
+      continue;
+    }
+    if (words > 700 && ['p', 'li', 'blockquote', 'pre'].includes(block.tag)) {
+      for (const chunk of splitLongText(block.text)) {
+        const tag = block.tag === 'li' ? 'p' : block.tag;
+        out.push({
+          tag,
+          html: `<${tag} dir="auto">${escapeHtml(chunk)}</${tag}>`,
+          text: chunk,
+        });
+      }
+      continue;
+    }
+    out.push(block);
+  }
+  return out;
+}
+
+// Pages figées : cible ~450 mots, un titre reste avec la suite,
+// un bloc lourd (image/tableau) ne s'entasse pas sur une page déjà
+// pleine. Le sommaire pointe sur la page où chaque titre tombe.
+function paginateBlocks(rawBlocks) {
+  const blocks = expandLargeBlocks(rawBlocks);
+  const pages = [];
+  const outline = [];
+  let current = [];
+  let currentWords = 0;
+  const flush = () => {
+    if (!current.length) return;
+    pages.push({
+      page: pages.length + 1,
+      html: current.map((b) => b.html).join('\n'),
+      text: current.map((b) => b.text).filter(Boolean).join('\n'),
+    });
+    current = [];
+    currentWords = 0;
+  };
+  blocks.forEach((block, index) => {
+    const words = Math.max(countWords(block.text), block.heavy ? 60 : 0);
+    const next = blocks[index + 1];
+    if (current.length && block.heading && currentWords > 320) flush();
+    else if (current.length && currentWords >= 450) flush();
+    else if (current.length && currentWords + words > 620 && currentWords > 240) flush();
+    else if (current.length && block.heavy && currentWords > 380) flush();
+    if (block.heading) {
+      outline.push({
+        title: block.text.slice(0, 120) || `Page ${pages.length + 1}`,
+        page: pages.length + 1,
+        depth: Math.min(block.heading - 1, 4),
+      });
+    }
+    current.push(block);
+    currentWords += words;
+    if (block.heavy && currentWords > 520 && next && !next.heading) flush();
+  });
+  flush();
+  if (!pages.length) pages.push({ page: 1, html: '<p dir="auto"></p>', text: '' });
+  return { pages, outline: outline.slice(0, 500) };
+}
+
+function checkDerivedLimits(pages, fileName) {
+  const chars = pages.reduce((sum, p) => sum + p.text.length, 0);
+  if (pages.length > MAX_DERIVED_PAGES || chars > MAX_DERIVED_CHARS) {
+    throw new Error(`« ${fileName} » est trop volumineux à convertir `
+      + `(${pages.length} pages de lecture). Convertis-le en PDF pour l'ajouter.`);
+  }
+}
+
+/* ---------- TXT / Markdown ---------- */
+
+function decodeTextBuffer(buffer) {
+  const bytes = new Uint8Array(buffer);
+  if (bytes[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF) {
+    return new TextDecoder('utf-8').decode(bytes);
+  }
+  if (bytes[0] === 0xFF && bytes[1] === 0xFE) {
+    return new TextDecoder('utf-16le').decode(bytes);
+  }
+  if (bytes[0] === 0xFE && bytes[1] === 0xFF) {
+    return new TextDecoder('utf-16be').decode(bytes);
+  }
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    return new TextDecoder('windows-1252').decode(bytes);
+  }
+}
+
+async function convertTextFile(file, format) {
+  if (file.size > MAX_TEXT_BYTES) {
+    throw new Error(`« ${file.name} » est trop gros pour un fichier texte `
+      + `(${Math.round(file.size / 1048576)} Mo, maximum ${MAX_TEXT_BYTES / 1048576} Mo).`);
+  }
+  const buffer = await file.arrayBuffer();
+  const raw = decodeTextBuffer(buffer);
+  if (raw.includes('\u0000')) {
+    throw new Error(`« ${file.name} » contient des données binaires : ce n'est pas du texte lisible.`);
+  }
+  const text = raw.replace(/\r\n?/g, '\n');
+  let blocks;
+  if (format === 'md') {
+    const marked = await loadMarked();
+    const html = await sanitizeHtml(marked.parse(text, { gfm: true, breaks: false }));
+    blocks = blocksFromHtml(html);
+  } else {
+    blocks = text.split(/\n[ \t]*\n/)
+      .map((paragraph) => paragraph.trim())
+      .filter(Boolean)
+      .map((paragraph) => {
+        const lines = paragraph.split('\n').map((line) => line.trim()).filter(Boolean);
+        return {
+          tag: 'p',
+          html: `<p dir="auto">${lines.map(escapeHtml).join('<br>')}</p>`,
+          text: lines.join(' '),
+        };
+      });
+  }
+  if (!blocks.length) {
+    throw new Error(`« ${file.name} » ne contient aucun texte à lire.`);
+  }
+  const { pages, outline } = paginateBlocks(blocks);
+  checkDerivedLimits(pages, file.name);
+  return { pages, outline, assets: [], buffer };
+}
+
+/* ---------- Word .docx ---------- */
+
+// Lecture du répertoire central ZIP sans décompression : limites
+// anti-zip-bomb, rejet macros/chiffré, présence des pièces DOCX.
+function inspectDocxArchive(buffer, fileName) {
+  const view = new DataView(buffer);
+  const bytes = new Uint8Array(buffer);
+  let eocd = -1;
+  const min = Math.max(0, bytes.length - 22 - 65536);
+  for (let i = bytes.length - 22; i >= min; i -= 1) {
+    if (view.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) throw new Error(`« ${fileName} » est un .docx corrompu (archive illisible).`);
+  const count = view.getUint16(eocd + 10, true);
+  let offset = view.getUint32(eocd + 16, true);
+  if (count > 2000) {
+    throw new Error(`« ${fileName} » contient trop d'éléments (${count}) pour être converti en sécurité.`);
+  }
+  const names = new Set();
+  let totalUncompressed = 0;
+  for (let i = 0; i < count; i += 1) {
+    if (offset + 46 > bytes.length || view.getUint32(offset, true) !== 0x02014b50) {
+      throw new Error(`« ${fileName} » est un .docx corrompu (répertoire illisible).`);
+    }
+    const flags = view.getUint16(offset + 8, true);
+    const compressed = view.getUint32(offset + 20, true);
+    const uncompressed = view.getUint32(offset + 24, true);
+    const nameLength = view.getUint16(offset + 28, true);
+    const extraLength = view.getUint16(offset + 30, true);
+    const commentLength = view.getUint16(offset + 32, true);
+    const name = new TextDecoder().decode(
+      bytes.slice(offset + 46, offset + 46 + nameLength));
+    names.add(name);
+    if (flags & 0x1) {
+      throw new Error(`« ${fileName} » est chiffré ou protégé par un mot de passe : enlève la protection puis réessaie.`);
+    }
+    if (/vbaProject|vbaData|\.bin$/i.test(name) && /macro|vba/i.test(name)) {
+      throw new Error(`« ${fileName} » contient des macros : enregistre une copie .docx sans macros, ou un PDF.`);
+    }
+    totalUncompressed += uncompressed;
+    if (uncompressed > 80 * 1024 * 1024
+        || (compressed > 0 && uncompressed / compressed > 120
+          && uncompressed > 10 * 1024 * 1024)) {
+      throw new Error(`« ${fileName} » a une structure d'archive suspecte et n'a pas été converti.`);
+    }
+    offset += 46 + nameLength + extraLength + commentLength;
+  }
+  if (totalUncompressed > 250 * 1024 * 1024) {
+    throw new Error(`« ${fileName} » est trop volumineux une fois décompressé pour être converti en sécurité.`);
+  }
+  if (!names.has('[Content_Types].xml') || !names.has('word/document.xml')) {
+    throw new Error(`« ${fileName} » n'est pas un document Word .docx valide.`);
+  }
+}
+
+async function convertDocxFile(file) {
+  if (file.size > MAX_DOCX_BYTES) {
+    throw new Error(`« ${file.name} » est trop gros pour un document Word `
+      + `(${Math.round(file.size / 1048576)} Mo, maximum ${MAX_DOCX_BYTES / 1048576} Mo). `
+      + 'Convertis-le en PDF pour l\'ajouter.');
+  }
+  const buffer = await file.arrayBuffer();
+  inspectDocxArchive(buffer, file.name);
+  const mammoth = await loadMammoth();
+  const assets = [];
+  let assetCounter = 0;
+  const result = await mammoth.convertToHtml(
+    { arrayBuffer: buffer.slice(0) },
+    {
+      styleMap: [
+        "p[style-name='Title'] => h1:fresh",
+        "p[style-name='Titre'] => h1:fresh",
+        "p[style-name='Subtitle'] => h2:fresh",
+        "p[style-name='Sous-titre'] => h2:fresh",
+      ],
+      convertImage: mammoth.images.imgElement(async (image) => {
+        const base64 = await image.readAsBase64String();
+        const binary = atob(base64);
+        const data = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i += 1) data[i] = binary.charCodeAt(i);
+        assetCounter += 1;
+        const assetId = `img-${assetCounter}`;
+        assets.push({
+          assetId,
+          blob: new Blob([data], { type: image.contentType || 'image/png' }),
+          mime: image.contentType || 'image/png',
+        });
+        return { src: '', 'data-asset-id': assetId };
+      }),
+    });
+  const html = await sanitizeHtml(result.value || '');
+  const blocks = blocksFromHtml(html);
+  if (!blocks.length) {
+    throw new Error(`« ${file.name} » ne contient aucun texte à lire.`);
+  }
+  const { pages, outline } = paginateBlocks(blocks);
+  checkDerivedLimits(pages, file.name);
+  return { pages, outline, assets, buffer };
+}
+
+/* ---------- Images de pages ---------- */
+
+const naturalCompare = (a, b) => a.name.localeCompare(
+  b.name, 'fr', { numeric: true, sensitivity: 'base' });
+
+function imagesBookTitle(files) {
+  const first = titleFromFileName(files[0].name)
+    .replace(/\b(page|img|image|scan|photo)?\s*\d+\s*$/i, '').trim();
+  if (first && first.length > 2 && !/^(page|img|image|scan|photo)$/i.test(first)) {
+    return first;
+  }
+  return files.length > 1 ? 'Pages photographiées' : 'Page photographiée';
+}
+
+async function convertImageFiles(files) {
+  const sorted = [...files].sort(naturalCompare);
+  if (sorted.length > 1000) {
+    throw new Error('Trop d\'images en une fois (maximum 1000 pages).');
+  }
+  const pages = [];
+  const assets = [];
+  const hashes = [];
+  let totalSize = 0;
+  for (let i = 0; i < sorted.length; i += 1) {
+    const file = sorted[i];
+    if (file.size === 0) throw new Error(`« ${file.name} » est vide (0 octet).`);
+    if (file.size > MAX_IMAGE_BYTES) {
+      throw new Error(`« ${file.name} » est trop grosse (${Math.round(file.size / 1048576)} Mo, maximum ${MAX_IMAGE_BYTES / 1048576} Mo par image).`);
+    }
+    totalSize += file.size;
+    let bitmap = null;
+    try {
+      bitmap = await createImageBitmap(file);
+      if (bitmap.width * bitmap.height > MAX_IMAGE_PIXELS) {
+        throw new Error(`« ${file.name} » est trop grande en pixels (${bitmap.width}×${bitmap.height}) pour être lue confortablement.`);
+      }
+    } catch (err) {
+      if (err && /trop grande/.test(err.message)) throw err;
+      throw new Error(`« ${file.name} » n'a pas pu être décodée comme image.`);
+    } finally {
+      if (bitmap && bitmap.close) bitmap.close();
+    }
+    const assetId = `page-${i + 1}`;
+    assets.push({ assetId, blob: file, mime: file.type || 'image/jpeg', name: file.name });
+    pages.push({ page: i + 1, html: '', text: '', assetId });
+    hashes.push(await sha256Hex(await file.arrayBuffer()).catch(() => null));
+  }
+  // Empreinte de l'ensemble ordonné : l'ordre fait partie de
+  // l'identité du livre (sauvegarde/restauration).
+  const fingerprintSource = hashes.every(Boolean)
+    ? hashes.join('\n')
+    : sorted.map((f) => `${f.name}:${f.size}`).join('\n');
+  const sha256 = await sha256Hex(
+    new TextEncoder().encode(fingerprintSource).buffer).catch(() => null);
+  return { pages, outline: [], assets, sha256, totalSize, sorted };
+}
+
+
+/* ============================================================
    Bibliothèque
    ============================================================ */
 
@@ -333,7 +935,8 @@ async function renderLibrary() {
                   aria-label="Supprimer ${escapeHtml(doc.title)}">🗑</button>
         </span>
       </div>
-      <p class="doc-meta">${read} page${read > 1 ? 's' : ''} lue${read > 1 ? 's' : ''}
+      <p class="doc-meta"><span class="format-badge">${FORMAT_LABELS[docFormat(doc)] || 'Document'}</span>
+        ${read} page${read > 1 ? 's' : ''} lue${read > 1 ? 's' : ''}
         sur ${doc.numPages} · ${percent}&nbsp;%</p>
       <div class="progress-track" role="progressbar" aria-valuenow="${percent}"
            aria-valuemin="0" aria-valuemax="100">
@@ -377,71 +980,159 @@ function pdfErrorMessage(err, fileName) {
   return `Impossible d'ajouter « ${fileName} ». Réessaie, ou vérifie que le fichier s'ouvre dans un autre lecteur PDF.`;
 }
 
+async function checkStorageRoom(bytes, label) {
+  if (navigator.storage && navigator.storage.estimate) {
+    const { quota = 0, usage = 0 } = await navigator.storage.estimate().catch(() => ({}));
+    if (quota && bytes > (quota - usage) * 0.95) {
+      throw new Error(`Pas assez de place sur l'appareil pour ${label} `
+        + `(${Math.round(bytes / 1048576)} Mo). Libère de l'espace puis réessaie.`);
+    }
+  }
+}
+
+async function importPdfFile(file) {
+  if (file.size > MAX_PDF_BYTES) {
+    throw new Error(`« ${file.name} » est trop gros (${Math.round(file.size / 1048576)} Mo, `
+      + `maximum ${Math.round(MAX_PDF_BYTES / 1048576)} Mo).`);
+  }
+  await checkStorageRoom(file.size, `« ${file.name} »`);
+  let pdf = null;
+  try {
+    const buffer = await file.arrayBuffer();
+    pdf = await pdfjsLib.getDocument({
+      data: new Uint8Array(buffer.slice(0)),
+      cMapUrl: CMAP_URL, cMapPacked: true, standardFontDataUrl: STANDARD_FONT_URL,
+    }).promise;
+    const doc = {
+      id: newDocId(),
+      title: titleFromFileName(file.name),
+      fileName: file.name,
+      format: 'pdf',
+      size: file.size,
+      numPages: pdf.numPages,
+      blob: file,
+      addedAt: Date.now(),
+      sha256: await sha256Hex(buffer).catch(() => null),
+      lastPage: 1,
+      lastOpenedAt: Date.now(),
+    };
+    await dbPutDoc(doc);
+    return doc;
+  } catch (err) {
+    if (err && /trop gros|Pas assez de place/.test(err.message || '')) throw err;
+    throw new Error(pdfErrorMessage(err, file.name));
+  } finally {
+    if (pdf) await pdf.destroy().catch(() => {});
+  }
+}
+
+async function importDerivedFile(file, format) {
+  await checkStorageRoom(file.size * 2, `« ${file.name} »`);
+  const converted = format === 'docx'
+    ? await convertDocxFile(file)
+    : await convertTextFile(file, format);
+  const doc = {
+    id: newDocId(),
+    title: titleFromFileName(file.name),
+    fileName: file.name,
+    format,
+    paginationVersion: PAGINATION_VERSION,
+    outline: converted.outline,
+    size: file.size,
+    numPages: converted.pages.length,
+    blob: file,
+    addedAt: Date.now(),
+    sha256: await sha256Hex(converted.buffer).catch(() => null),
+    lastPage: 1,
+    lastOpenedAt: Date.now(),
+  };
+  await dbPutDocumentBundle(doc, converted.pages, converted.assets);
+  return doc;
+}
+
+async function importImageBook(files) {
+  const total = files.reduce((sum, f) => sum + f.size, 0);
+  if (total > MAX_PDF_BYTES) {
+    throw new Error(`Ce lot d'images est trop gros (${Math.round(total / 1048576)} Mo, `
+      + `maximum ${Math.round(MAX_PDF_BYTES / 1048576)} Mo).`);
+  }
+  await checkStorageRoom(total, 'ce lot d\'images');
+  const converted = await convertImageFiles(files);
+  const doc = {
+    id: newDocId(),
+    title: imagesBookTitle(converted.sorted),
+    fileName: converted.sorted[0].name,
+    format: 'images',
+    paginationVersion: PAGINATION_VERSION,
+    outline: [],
+    size: converted.totalSize,
+    numPages: converted.pages.length,
+    blob: null,
+    addedAt: Date.now(),
+    sha256: converted.sha256,
+    lastPage: 1,
+    lastOpenedAt: Date.now(),
+  };
+  await dbPutDocumentBundle(doc, converted.pages, converted.assets);
+  return doc;
+}
+
 async function importFiles(fileList) {
   const all = [...fileList];
-  const files = all.filter(
-    (f) => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf'));
-  const ignored = all.length - files.length;
-  if (!files.length) {
-    toast('Choisis un fichier PDF (les autres formats ne sont pas acceptés).', 5000);
-    return;
-  }
-  if (ignored > 0) {
-    toast(`${ignored} fichier${ignored > 1 ? 's' : ''} non-PDF ignoré${ignored > 1 ? 's' : ''}.`, 4000);
-  }
-
-  let imported = 0;
-  for (const file of files) {
+  if (!all.length) return;
+  const classified = [];
+  for (const file of all) {
     if (file.size === 0) {
       toast(`« ${file.name} » est vide (0 octet).`, 5000);
       continue;
     }
-    if (file.size > MAX_PDF_BYTES) {
-      toast(`« ${file.name} » est trop gros (${Math.round(file.size / 1048576)} Mo, ` +
-        `maximum ${Math.round(MAX_PDF_BYTES / 1048576)} Mo).`, 6000);
+    const result = await classifyFile(file);
+    if (result.error) {
+      toast(`« ${file.name} » : ${result.error}.`, 7000);
       continue;
     }
-    // Vérifier la place disponible avant de commencer, pour ne rien casser.
-    if (navigator.storage && navigator.storage.estimate) {
-      const { quota = 0, usage = 0 } = await navigator.storage.estimate().catch(() => ({}));
-      if (quota && file.size > (quota - usage) * 0.95) {
-        toast(`Pas assez de place sur l'appareil pour « ${file.name} » ` +
-          `(${Math.round(file.size / 1048576)} Mo). Libère de l'espace puis réessaie.`, 6000);
-        continue;
-      }
-    }
-    let pdf = null;
+    classified.push({ file, format: result.format });
+  }
+  if (!classified.length) return;
+
+  const imageFiles = classified.filter((c) => c.format === 'images').map((c) => c.file);
+  const others = classified.filter((c) => c.format !== 'images');
+  let imported = 0;
+  const jobs = others.map(({ file, format }) => ({
+    label: file.name,
+    run: () => (format === 'pdf' ? importPdfFile(file) : importDerivedFile(file, format)),
+  }));
+  if (imageFiles.length) {
+    jobs.push({
+      label: imageFiles.length > 1
+        ? `${imageFiles.length} images (un seul livre)` : imageFiles[0].name,
+      run: () => importImageBook(imageFiles),
+    });
+  }
+  for (const job of jobs) {
     try {
-      toast(`Ajout de « ${file.name} »…`, 15000);
-      const buffer = await file.arrayBuffer();
-      pdf = await pdfjsLib.getDocument({
-        data: new Uint8Array(buffer.slice(0)),
-        cMapUrl: CMAP_URL, cMapPacked: true, standardFontDataUrl: STANDARD_FONT_URL,
-      }).promise;
-      const doc = {
-        id: crypto.randomUUID ? crypto.randomUUID() : `doc-${Date.now()}-${Math.random()}`,
-        title: file.name.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ').trim() || 'Document',
-        fileName: file.name,
-        size: file.size,
-        numPages: pdf.numPages,
-        blob: file,
-        addedAt: Date.now(),
-        sha256: await sha256Hex(buffer).catch(() => null),
-        lastPage: 1,
-        lastOpenedAt: Date.now(),
-      };
-      await dbPutDoc(doc);
+      toast(`Ajout de « ${job.label} »…`, 20000);
+      const doc = await job.run();
       imported += 1;
+      if (doc.format === 'docx') {
+        toast('Document Word ajouté. Sa mise en forme est simplifiée '
+          + 'pour la lecture page par page (contenu fidèle, pas facsimilé).', 6000);
+      } else if (doc.format === 'images' && doc.numPages > 1) {
+        toast(`${doc.numPages} images ajoutées comme un seul livre, dans l'ordre des noms de fichiers.`, 5500);
+      }
     } catch (err) {
       console.warn(err);
-      toast(pdfErrorMessage(err, file.name), 6500);
-    } finally {
-      if (pdf) await pdf.destroy().catch(() => {});
+      const message = err && err.message ? err.message : '';
+      toast(/quota|place/i.test(message)
+        ? `Pas assez de place sur l'appareil pour « ${job.label} ». Rien n'a été ajouté.`
+        : (message || `Impossible d'ajouter « ${job.label} ». Rien n'a été ajouté.`), 7000);
     }
   }
-
   if (imported) {
-    toast(imported === 1 ? 'Document ajouté à ta bibliothèque.' : `${imported} documents ajoutés.`);
+    if (imported > 1) toast(`${imported} documents ajoutés à ta bibliothèque.`);
+    else if (!others.some((c) => c.format === 'docx') && !imageFiles.length) {
+      toast('Document ajouté à ta bibliothèque.');
+    }
     await renderLibrary();
   }
 }
@@ -485,8 +1176,9 @@ function deleteDocument(doc) {
     }
     if (app.doc && app.doc.id === doc.id) {
       cancelSearchIndex();
+      clearSearchHighlight();
+      closeCurrentDocument();
       app.doc = null;
-      app.pdf = null;
       app.states = new Map();
       app.bookmarks = new Map();
       app.outline = [];
@@ -501,26 +1193,49 @@ function deleteDocument(doc) {
    Lecteur
    ============================================================ */
 
+function closeCurrentDocument() {
+  if (app.pdf) app.pdf.destroy().catch(() => {});
+  app.pdf = null;
+  app.derivedPages = [];
+  for (const url of app.assetUrls.values()) URL.revokeObjectURL(url);
+  app.assetUrls = new Map();
+  if (app.imageUrl) URL.revokeObjectURL(app.imageUrl);
+  app.imageUrl = null;
+}
+
 async function openDocument(docId, startPage, { showMap = false } = {}) {
   const doc = await dbGetDoc(docId);
   if (!doc) {
     toast('Document introuvable.');
     return;
   }
-
+  const format = docFormat(doc);
   toast('Ouverture du document…', 15000);
   cancelSearchIndex();
   clearSearchHighlight();
+  closeCurrentDocument();
+  app.doc = null;
   try {
-    if (app.pdf) await app.pdf.destroy().catch(() => {});
-    const buffer = await doc.blob.arrayBuffer();
-    app.pdf = await pdfjsLib.getDocument({
-      data: new Uint8Array(buffer),
-      cMapUrl: CMAP_URL, cMapPacked: true, standardFontDataUrl: STANDARD_FONT_URL,
-    }).promise;
+    if (format === 'pdf') {
+      const buffer = await doc.blob.arrayBuffer();
+      app.pdf = await pdfjsLib.getDocument({
+        data: new Uint8Array(buffer),
+        cMapUrl: CMAP_URL, cMapPacked: true, standardFontDataUrl: STANDARD_FONT_URL,
+      }).promise;
+    } else {
+      app.derivedPages = (await dbGetDerivedPages(docId))
+        .sort((a, b) => a.page - b.page);
+      if (app.derivedPages.length !== doc.numPages) {
+        throw new Error('pages dérivées absentes ou incomplètes');
+      }
+    }
   } catch (err) {
     console.warn(err);
-    toast(pdfErrorMessage(err, doc.title), 6500);
+    closeCurrentDocument();
+    toast(format === 'pdf'
+      ? pdfErrorMessage(err, doc.title)
+      : `Impossible d'ouvrir « ${doc.title} » : ses pages converties sont illisibles. `
+        + 'Supprime-le puis réimporte le fichier.', 7000);
     return;
   }
 
@@ -530,10 +1245,11 @@ async function openDocument(docId, startPage, { showMap = false } = {}) {
   ]);
   app.states = new Map(states.map((st) => [st.page, st.state]));
   app.bookmarks = new Map(bookmarks.map((bm) => [bm.page, bm.name]));
-  app.outline = [];
+  app.outline = format === 'pdf' ? [] : (Array.isArray(doc.outline) ? doc.outline : []);
+  $('btn-outline').hidden = app.outline.length === 0;
   app.searchIndex = null;
   app.session = null;
-  loadOutline(); // asynchrone, ne bloque pas l'ouverture
+  if (format === 'pdf') loadOutline(); // asynchrone, ne bloque pas l'ouverture
   updateSessionUi();
 
   doc.lastOpenedAt = Date.now();
@@ -550,7 +1266,6 @@ async function openDocument(docId, startPage, { showMap = false } = {}) {
     showView('map');
   } else {
     showView('reader');
-    // La vue vient d'apparaître : repartir en haut de la page.
     await renderCurrentPage({ resetScroll: true });
   }
   toast(`« ${doc.title} » — page ${app.currentPage} sur ${doc.numPages}.`, 2200);
@@ -573,8 +1288,89 @@ async function goToPage(page, { highlight = null } = {}) {
   await renderCurrentPage({ resetScroll: true });
 }
 
+async function assetObjectUrl(assetId) {
+  if (app.assetUrls.has(assetId)) return app.assetUrls.get(assetId);
+  const asset = await dbGetDerivedAsset(app.doc.id, assetId);
+  if (!asset || !asset.blob) return null;
+  const url = URL.createObjectURL(asset.blob);
+  app.assetUrls.set(assetId, url);
+  return url;
+}
+
+// Rendu d'une page dérivée : article HTML (TXT/MD/DOCX) ou image
+// pleine page. Mêmes navigation, thèmes, plein écran et zoom que
+// le PDF ; le zoom règle la taille du texte ou la largeur d'image.
+async function renderDerivedPage({ resetScroll = false } = {}) {
+  const token = ++app.renderToken;
+  const format = docFormat(app.doc);
+  const page = app.derivedPages[app.currentPage - 1];
+  const scroll = $('page-scroll');
+  const wrap = $('page-wrap');
+  const canvas = $('page-canvas');
+  const article = $('derived-page');
+  const image = $('image-page');
+  const loading = $('page-loading');
+  canvas.hidden = true;
+  $('highlight-layer').innerHTML = '';
+  loading.hidden = true;
+  const keepRatio = !resetScroll && scroll.scrollHeight > 0
+    ? (scroll.scrollTop + scroll.clientHeight / 2) / scroll.scrollHeight : null;
+  if (!page) {
+    article.hidden = false;
+    image.hidden = true;
+    article.innerHTML = '<p dir="auto">Page illisible.</p>';
+    return;
+  }
+  const fitWidth = Math.max(280, scroll.clientWidth || window.innerWidth - 32);
+  if (format === 'images') {
+    article.hidden = true;
+    image.hidden = false;
+    image.alt = `Page ${app.currentPage} sur ${app.doc.numPages} — ${app.doc.title}`;
+    const url = await assetObjectUrl(page.assetId);
+    if (token !== app.renderToken) return;
+    if (url && image.src !== url) image.src = url;
+    const width = Math.floor(fitWidth * zoom());
+    image.style.width = `${width}px`;
+    wrap.style.width = `${width}px`;
+    wrap.style.height = '';
+  } else {
+    image.hidden = true;
+    article.hidden = false;
+    article.innerHTML = page.html || '';
+    article.style.fontSize = `${(1.06 * zoom()).toFixed(3)}rem`;
+    article.style.width = `${Math.floor(Math.min(fitWidth, 720))}px`;
+    wrap.style.width = article.style.width;
+    wrap.style.height = '';
+    // Images extraites d'un DOCX : object URLs locaux, jamais de réseau.
+    const imgs = [...article.querySelectorAll('img[data-asset-id]')];
+    await Promise.all(imgs.map(async (img) => {
+      const url = await assetObjectUrl(img.dataset.assetId);
+      if (url) img.src = url;
+    }));
+    if (token !== app.renderToken) return;
+  }
+  const highlightJump = Boolean(app.highlight && app.highlight.scrollPending
+    && app.highlight.page === app.currentPage);
+  if (resetScroll && !highlightJump) {
+    scroll.scrollTop = 0;
+    scroll.scrollLeft = Math.max(0, (scroll.scrollWidth - scroll.clientWidth) / 2);
+  } else if (keepRatio !== null) {
+    scroll.scrollTop = Math.max(0,
+      keepRatio * scroll.scrollHeight - scroll.clientHeight / 2);
+  }
+  if (format !== 'images') drawDerivedHighlights(token);
+}
+
 async function renderCurrentPage({ resetScroll = false } = {}) {
-  if (!app.pdf || !app.doc) return;
+  if (!app.doc) return;
+  if (docFormat(app.doc) !== 'pdf') {
+    await renderDerivedPage({ resetScroll });
+    return;
+  }
+  if (!app.pdf) return;
+  $('derived-page').hidden = true;
+  $('image-page').hidden = true;
+  $('page-canvas').hidden = false;
   const token = ++app.renderToken;
   const canvas = $('page-canvas');
   const scroll = $('page-scroll');
@@ -1108,7 +1904,7 @@ async function loadOutline() {
 function openOutlineList() {
   if (!app.doc || !app.outline.length) return;
   openReferenceDialog('☰ Sommaire du document');
-  $('reference-status').textContent = `${app.outline.length} entrée${app.outline.length > 1 ? 's' : ''} dans le sommaire intégré au PDF.`;
+  $('reference-status').textContent = `${app.outline.length} entrée${app.outline.length > 1 ? 's' : ''} dans le sommaire du document.`;
   renderReferenceItems(
     app.outline.map((item) => ({ ...item, meta: `page ${item.page}` })),
     'Ce document ne contient pas de sommaire intégré.');
@@ -1671,6 +2467,81 @@ async function drawSearchHighlights(page, cssScale, token) {
   app.highlight.scrollPending = false;
 }
 
+// Surlignage dans une page HTML dérivée : mêmes normalisation et
+// occurrences que le PDF, <mark> dans les nœuds texte.
+function drawDerivedHighlights(token) {
+  const article = $('derived-page');
+  if (!app.highlight || !app.doc
+      || app.highlight.docId !== app.doc.id
+      || app.highlight.page !== app.currentPage) {
+    updateSearchBanner(0);
+    return;
+  }
+  const needle = normalizeForSearch(app.highlight.query).text;
+  if (!needle) { updateSearchBanner(0); return; }
+  // Texte concaténé avec provenance par nœud ; un saut de ligne
+  // virtuel sépare les blocs pour ne pas coller deux paragraphes.
+  const segments = [];
+  let text = '';
+  const blockTags = new Set(['P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6',
+    'LI', 'BLOCKQUOTE', 'PRE', 'TR', 'DT', 'DD', 'FIGCAPTION']);
+  const walk = (node) => {
+    for (const child of node.childNodes) {
+      if (child.nodeType === Node.TEXT_NODE) {
+        if (child.textContent) {
+          segments.push({ node: child, start: text.length });
+          text += child.textContent;
+        }
+      } else if (child.nodeType === Node.ELEMENT_NODE) {
+        if (child.tagName === 'BR') { text += '\n'; continue; }
+        walk(child);
+        if (blockTags.has(child.tagName) && !text.endsWith('\n')) text += '\n';
+      }
+    }
+  };
+  walk(article);
+  const normalized = normalizeForSearch(text);
+  const found = findOccurrences(normalized.text, needle);
+  const ranges = found.positions.map((at) => ({
+    start: normalized.map[at] ?? 0,
+    end: (normalized.map[at + needle.length - 1] ?? 0) + 1,
+  }));
+  // Envelopper de la fin vers le début pour ne pas décaler les positions.
+  [...ranges].reverse().forEach((range, reverseIndex) => {
+    const occurrenceIndex = ranges.length - 1 - reverseIndex;
+    const overlapping = segments.filter((seg) =>
+      seg.start < range.end
+      && seg.start + seg.node.textContent.length > range.start);
+    [...overlapping].reverse().forEach((seg) => {
+      const nodeText = seg.node.textContent;
+      const from = Math.max(0, range.start - seg.start);
+      const to = Math.min(nodeText.length, range.end - seg.start);
+      if (to <= from) return;
+      let target = seg.node;
+      if (to < nodeText.length) target.splitText(to);
+      if (from > 0) target = target.splitText(from);
+      const mark = document.createElement('mark');
+      mark.className = 'search-highlight derived-highlight'
+        + (occurrenceIndex === 0 ? ' is-first' : '');
+      target.parentNode.insertBefore(mark, target);
+      mark.appendChild(target);
+    });
+  });
+  if (token !== app.renderToken) return;
+  app.highlight.count = ranges.length;
+  updateSearchBanner(ranges.length);
+  if (app.highlight.scrollPending && ranges.length) {
+    const first = article.querySelector('.derived-highlight.is-first')
+      || article.querySelector('.derived-highlight');
+    if (first) {
+      const scroll = $('page-scroll');
+      const top = first.offsetTop - scroll.clientHeight * 0.35;
+      scroll.scrollTop = Math.max(0, top);
+    }
+  }
+  app.highlight.scrollPending = false;
+}
+
 function cancelSearchIndex() {
   searchToken += 1;
   if (app.searchIndex && !app.searchIndex.complete) {
@@ -1704,6 +2575,7 @@ function ensureSearchIndex() {
   }
   const pdf = app.pdf;
   const doc = app.doc;
+  const derived = docFormat(doc) !== 'pdf' ? app.derivedPages : null;
   const token = ++searchToken;
   const index = {
     docId: doc.id,
@@ -1717,6 +2589,22 @@ function ensureSearchIndex() {
     promise: null,
   };
   app.searchIndex = index;
+  if (derived) {
+    // Pages dérivées : le texte est déjà là, index immédiat.
+    for (const page of derived) {
+      const normalized = normalizeForSearch(page.text || '');
+      index.pages.set(page.page, {
+        original: page.text || '', normalized: normalized.text, map: normalized.map,
+      });
+      index.totalChars += (page.text || '').replace(/\s/g, '').length;
+      index.arabicChars +=
+        ((page.text || '').match(/[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]/g) || []).length;
+      index.indexed += 1;
+    }
+    index.complete = true;
+    index.promise = Promise.resolve(index);
+    return index;
+  }
   index.promise = (async () => {
     let nextPage = 1;
     const worker = async () => {
@@ -1801,8 +2689,17 @@ function searchInIndex(index, query) {
 }
 
 async function runSearch(query) {
-  if (!app.doc || !app.pdf) return;
+  if (!app.doc) return;
   const clean = String(query || '').trim();
+  if (docFormat(app.doc) === 'images') {
+    openReferenceDialog('🔍 Rechercher', { searchMode: true });
+    $('reference-status').textContent = '';
+    renderReferenceItems([],
+      'Ce livre est composé d\'images de pages : il ne contient pas de '
+      + 'texte recherchable. Les signets, la carte et les pages '
+      + '« à relire » restent disponibles pour retrouver tes endroits importants.');
+    return;
+  }
   openReferenceDialog('🔍 Rechercher', { searchMode: true });
   if (!clean) {
     $('reference-status').textContent =
@@ -1826,7 +2723,7 @@ async function runSearch(query) {
   if (index.complete && index.totalChars < 20) {
     $('reference-status').textContent = '';
     renderReferenceItems([],
-      'Ce document semble scanné en image : il ne contient pas de texte '
+      'Ce document ne contient pas de texte '
       + 'recherchable. Les signets et les pages « à relire » restent '
       + 'disponibles pour retrouver tes endroits importants.');
     return;
@@ -1971,6 +2868,7 @@ async function sha256Hex(buffer) {
 // au premier besoin (export ou restauration), puis mémorisée.
 async function ensureDocSha(doc) {
   if (doc.sha256 && SHA256_RE.test(doc.sha256)) return doc.sha256;
+  if (!doc.blob) return null; // livre d'images : empreinte d'ensemble déjà calculée
   try {
     const buffer = await doc.blob.arrayBuffer();
     const sha = await sha256Hex(buffer);
@@ -2034,11 +2932,13 @@ async function exportBackup() {
   const backup = {
     app: 'lecture-page-par-page',
     type: 'progress-backup',
-    version: 3, // v3 : empreinte SHA-256 ; v1/v2 restent acceptées
+    version: 4, // v4 : format + pagination ; v1/v2/v3 restent acceptées
     appVersion: APP_VERSION,
     exportedAt: new Date().toISOString(),
     documents: docs.map((doc) => ({
       title: doc.title,
+      format: docFormat(doc),
+      paginationVersion: doc.paginationVersion || null,
       numPages: doc.numPages,
       sha256: doc.sha256 || null,
       lastPage: doc.lastPage || 1,
@@ -2100,12 +3000,19 @@ async function importBackup(file) {
     }
     const savedSha = (typeof saved.sha256 === 'string'
       && SHA256_RE.test(saved.sha256)) ? saved.sha256 : null;
+    const savedFormat = typeof saved.format === 'string' ? saved.format : 'pdf';
+    const savedPagination = Number.isInteger(saved.paginationVersion)
+      ? saved.paginationVersion : null;
+    const compatible = (doc) => docFormat(doc) === savedFormat
+      && (savedPagination === null
+        || (doc.paginationVersion || null) === savedPagination)
+      && doc.numPages === saved.numPages;
     let match = null;
     if (savedSha) {
       // Empreinte présente : correspondance exacte exigée. Si aucun
       // document ne la porte, on ne devine pas par le titre — ce
       // pourrait être une autre édition du même livre.
-      match = docs.find((doc) => !used.has(doc.id) && doc.sha256 === savedSha);
+      match = docs.find((doc) => !used.has(doc.id) && doc.sha256 === savedSha && compatible(doc));
       if (!match) {
         missing.push({ ...saved, shaMismatch: true });
         continue;
@@ -2114,7 +3021,7 @@ async function importBackup(file) {
       // Ancienne sauvegarde sans empreinte : titre + pages, mais
       // seulement si un seul document correspond (sinon ambigu).
       const candidates = docs.filter((doc) => !used.has(doc.id)
-        && doc.numPages === saved.numPages
+        && compatible(doc)
         && normalizeTitle(doc.title) === normalizeTitle(saved.title));
       if (!candidates.length) {
         missing.push(saved);
@@ -2206,8 +3113,8 @@ async function importBackup(file) {
   }
   if (missing.length) {
     html += '<p>📚 Ces livres de la sauvegarde ne sont pas encore dans ta bibliothèque'
-      + ' (ou pas dans la même édition : l\'empreinte du PDF ne correspond pas). '
-      + 'Importe d\'abord le PDF exact, puis réimporte la sauvegarde :</p><ul>'
+      + ' (ou pas dans la même édition : l\'empreinte ne correspond pas). '
+      + 'Importe d\'abord le document exact, puis réimporte la sauvegarde :</p><ul>'
       + missing.map((m) => `<li><strong>${escapeHtml(m.title)}</strong> (${m.numPages} pages)</li>`).join('')
       + '</ul>';
   }
@@ -2229,7 +3136,7 @@ async function shareApp() {
   const url = window.location.href.split('#')[0];
   const data = {
     title: 'Lecture page par page',
-    text: 'Un gros livre PDF, une page à la fois : marque tes pages lues et reprends toujours au bon endroit. Gratuit, sans compte, hors ligne.',
+    text: 'Un gros livre, une page à la fois : PDF, Word, texte, Markdown ou pages photographiées — marque tes pages lues et reprends toujours au bon endroit. Gratuit, sans compte, hors ligne.',
     url,
   };
   if (navigator.share) {

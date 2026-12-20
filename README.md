@@ -2,12 +2,12 @@
 
 **Un gros livre, une page à la fois.**
 
-Tu as un gros PDF — un Tafsir, un manuel, un roman de 800 pages — et tu
+Tu as un gros document — un Tafsir en PDF, un manuel, un cours Word, un roman de 800 pages — et tu
 veux avancer pendant tes déplacements et tes moments libres, sans te
 perdre entre ce qui est lu et ce qui ne l'est pas ?
 
 **Lecture page par page** est une application gratuite, installable et
-100 % hors ligne : tu ajoutes ton PDF, tu lis **une page à la fois**, tu
+100 % hors ligne : tu ajoutes ton document, tu lis **une page à la fois**, tu
 la marques comme **lue**, et l'application te ramène toujours à la
 **première page non lue**. Impossible de perdre ta place.
 
@@ -19,7 +19,7 @@ la marques comme **lue**, et l'application te ramène toujours à la
 
 ## Fonctionnalités
 
-- **Bibliothèque** : importer des PDF (texte ou scannés en image),
+- **Bibliothèque** : importer PDF, Word (.docx), texte (.txt), Markdown (.md) et images de pages,
   renommer, supprimer, progression en %, bouton « Reprendre · page N ».
 - **Lecteur page par page** : page ajustée à la largeur, zoom,
   précédent/suivant, aller à une page, statut (à lire / lue / à relire),
@@ -33,20 +33,41 @@ la marques comme **lue**, et l'application te ramène toujours à la
 - **Documents de référence** : signets nommés (« Dosage »,
   « Conduite à tenir »…), recherche plein texte 100 % locale
   (insensible aux accents et à la casse, index en mémoire seulement),
-  liste des pages « à relire » et sommaire intégré au PDF quand il
+  liste des pages « à relire » et sommaire quand il
   existe — pour retrouver un protocole ou un manuel en quelques
   secondes.
 - **Marquer une plage** : restaurer d'un coup une progression déjà faite
   (par exemple les pages 1 à 18).
 - **Sauvegarde de la progression** : exporter tes pages lues et tes signets en JSON et
-  les réimporter sur un autre téléphone ou navigateur. Chaque PDF est
+  les réimporter sur un autre téléphone ou navigateur. Chaque document est
   identifié par son empreinte SHA-256 : la progression se rattache au
   document exact, même entre deux éditions de même titre.
-- **Modes Clair, Sépia et Nuit** : interface et page PDF teintées en
+- **Modes Clair, Sépia et Nuit** : interface et page teintées en
   douceur pour lire le soir sans éblouissement ; préférence mémorisée
   sur l'appareil.
 - **Hors ligne complet** après la première visite, **aucun compte**,
   aucune publicité, aucun suivi.
+
+## Nouveaux formats v1.4.0
+
+- **Images de pages** : sélectionne plusieurs photos/scans, ils
+  deviennent un seul livre dans l'ordre naturel des noms
+  (1, 2, 10…), une image = une page.
+- **Texte (.txt) et Markdown (.md)** : convertis localement en
+  pages de lecture stables d'environ 450 mots, titres, listes,
+  tableaux, code et citations rendus dans l'identité de
+  l'application ; sommaire depuis les titres Markdown.
+- **Word (.docx)** : titres, listes, tableaux, images et notes
+  convertis localement (mammoth). La mise en forme est simplifiée
+  pour la lecture page par page : contenu fidèle, pas facsimilé.
+  Les anciens .doc, les macros et les fichiers chiffrés sont
+  refusés avec un message clair.
+- **Même lecteur pour tout** : carte, reprise, sessions, signets,
+  pages « à relire », thèmes, recherche et surlignage (hors images,
+  sans texte). Les modules Markdown/Word sont chargés seulement à
+  l'import du format concerné, puis restent disponibles hors ligne.
+- **Sauvegarde v4** : format et version de pagination inclus ;
+  les anciennes sauvegardes restent acceptées.
 
 ## Recherche arabe robuste v1.3.1
 
@@ -170,7 +191,7 @@ l'avion.
 
 ## Confidentialité
 
-Tout reste **sur ton appareil** : les PDF importés, la progression et
+Tout reste **sur ton appareil** : les documents importés, leurs pages converties, la progression et
 les signets sont stockés dans la base locale du navigateur
 (IndexedDB), jamais envoyés sur Internet. L'index de recherche reste
 en mémoire et n'est pas enregistré. Il n'y a ni compte, ni serveur de données, ni
@@ -180,14 +201,19 @@ Détails : [page Confidentialité](https://issiakanger.github.io/lecture-page-pa
 
 Conséquence du 100 % local : effacer les données du site ou changer de
 téléphone efface livres et progression — pense à **exporter ta
-progression** avant, puis réimporte tes PDF et la sauvegarde sur le
+progression** avant, puis réimporte tes documents et la sauvegarde sur le
 nouvel appareil.
 
 ## Limites connues
 
-- PDF protégés par mot de passe : non pris en charge (message clair).
-- La recherche exige un PDF texte ; les PDF scannés en image restent
-  lisibles page par page, avec signets, mais sans recherche.
+- PDF protégés par mot de passe, anciens .doc, macros et fichiers
+  chiffrés : non pris en charge (message clair).
+- La recherche exige du texte ; les PDF scannés et les livres
+  d'images restent lisibles page par page, avec signets, mais sans
+  recherche.
+- Word : mise en forme simplifiée (pas de facsimilé) ; pour une mise
+  en page exacte, le PDF reste la réponse. Excel, PowerPoint et EPUB
+  ne sont pas pris en charge.
 - Pas de synchronisation entre appareils (c'est le prix du 100 % local) ;
   la sauvegarde JSON fait le pont.
 - La place disponible dépend du téléphone ; l'application vérifie le
@@ -210,16 +236,18 @@ Structure :
 ├── index.html            # bibliothèque, lecteur, carte, onboarding
 ├── privacy.html          # page confidentialité
 ├── styles.css            # interface mobile, vert profond, accessible
-├── app.js                # IndexedDB, lecteur PDF.js, sessions, sauvegarde
+├── app.js                # IndexedDB, lecteur, conversion des formats, sauvegarde
 ├── manifest.webmanifest  # identité de l'application installable
 ├── sw.js                 # service worker (hors ligne, cache versionné)
 ├── icons/                # icônes 192, 512, maskable, apple-touch, favicon
 ├── screenshots/          # captures pour le README et le manifeste
-└── vendor/               # PDF.js 4.10.38 en local (aucun CDN)
+└── vendor/               # PDF.js, marked, DOMPurify, mammoth en local (aucun CDN)
 ```
 
 PDF.js est distribué sous licence Apache 2.0
-(voir `vendor/PDFJS-LICENSE.txt`).
+(voir `vendor/PDFJS-LICENSE.txt`). marked (MIT), DOMPurify
+(MPL-2.0 ou Apache-2.0) et mammoth (BSD-2-Clause) sont dans
+`vendor/formats/` avec leurs licences, chargés paresseusement.
 
 ## Retours et contributions
 
