@@ -49,6 +49,28 @@ await page.waitForFunction(()=>document.querySelectorAll('.doc-card').length===3
 check('import 3 PDF', true);
 await shot('mobile-biblio');
 
+// boutons de la bibliothèque : rangée régulière, icônes en coin
+const libBtns = await page.evaluate(()=>[...document.querySelectorAll('.doc-card')].map(card=>{
+  const r=card.querySelector('[data-action="resume"]').getBoundingClientRect();
+  const m=card.querySelector('[data-action="map"]').getBoundingClientRect();
+  const icons=[...card.querySelectorAll('.doc-icon-btn')].map(b=>{
+    const bcr=b.getBoundingClientRect();
+    return {w:Math.round(bcr.width),h:Math.round(bcr.height),
+      label:b.getAttribute('aria-label')||'', inHead:!!b.closest('.doc-head')};
+  });
+  return {resumeH:Math.round(r.height), mapH:Math.round(m.height),
+    sameTop:Math.abs(r.top-m.top)<=1, icons,
+    resumeFits:card.querySelector('[data-action="resume"]').scrollWidth
+      <=card.querySelector('[data-action="resume"]').clientWidth+1};
+}));
+console.log('boutons biblio:', JSON.stringify(libBtns[0]));
+check('biblio Reprendre une ligne hauteur normale',
+  libBtns.every(b=>b.resumeH<=54 && b.resumeFits));
+check('biblio Carte même hauteur alignée',
+  libBtns.every(b=>Math.abs(b.resumeH-b.mapH)<=1 && b.sameTop));
+check('biblio icônes 44px en coin avec libellés',
+  libBtns.every(b=>b.icons.length===2 && b.icons.every(i=>i.w>=44&&i.h>=44&&i.inHead&&i.label.length>3)));
+
 // ouvrir le premier livre, marquer pages, signet, recherche
 await page.$$eval('.doc-card [data-action="resume"]', els=>els[0].click());
 await page.waitForSelector('#view-reader:not([hidden])');
@@ -139,10 +161,23 @@ await shot('desktop-lecteur');
 // tablette 1024x768 + mobile 360 police 125%
 await page.setViewport({width:1024,height:768}); await sleep(500);
 check('tablette pas de débordement', await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+await page.click('#btn-back-library'); await sleep(600);
 await page.setViewport({width:360,height:800,isMobile:true,hasTouch:true});
 await page.evaluate(()=>{document.documentElement.style.fontSize='125%';});
 await sleep(500);
 check('mobile 360 police125 pas de débordement', await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+const lib360 = await page.evaluate(()=>[...document.querySelectorAll('.doc-card')].map(card=>{
+  const r=card.querySelector('[data-action="resume"]');
+  const m=card.querySelector('[data-action="map"]').getBoundingClientRect();
+  const rr=r.getBoundingClientRect();
+  return {resumeH:Math.round(rr.height), sameTop:Math.abs(rr.top-m.top)<=1,
+    fits:r.scrollWidth<=r.clientWidth+1,
+    inCard:rr.right<=card.getBoundingClientRect().right+1 && m.right<=card.getBoundingClientRect().right+1};
+}));
+console.log('boutons biblio 360/125%:', JSON.stringify(lib360[0]));
+check('biblio 360 police125 rangée régulière sans débordement',
+  lib360.every(b=>b.resumeH<=56 && b.sameTop && b.fits && b.inCard));
+await shot('mobile360-biblio');
 await page.evaluate(()=>{document.documentElement.style.fontSize='';});
 
 check('zéro erreur console', errors.length===0, errors.slice(0,3).join(' | '));

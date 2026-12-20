@@ -45,6 +45,15 @@ la marques comme **lue**, et l'application te ramène toujours à la
 - **Hors ligne complet** après la première visite, **aucun compte**,
   aucune publicité, aucun suivi.
 
+## Boutons de la bibliothèque v1.2.5
+
+- **Cartes de livres réorganisées** : « Reprendre · page N » sur une
+  seule ligne en action principale, « Carte » en secondaire de même
+  hauteur, renommer et supprimer en icônes discrètes dans le coin de
+  la carte. Fini le bouton ovale sur deux lignes et la corbeille
+  orpheline ; la bibliothèque a la même hiérarchie calme que le
+  lecteur. Aucune fonction retirée.
+
 ## Fiabilisation et visuel ordinateur v1.2.4
 
 - **Version affichée corrigée** (elle était restée à v1.2.2) et source

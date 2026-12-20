@@ -127,7 +127,7 @@ const idbDocs=(page)=>page.evaluate(()=>new Promise((res,rej)=>{
   await ctx.close();
 }
 
-// ===== Contexte 3 : montée v1.2.3 -> v1.2.4 même origine =====
+// ===== Contexte 3 : montée de version même origine (OLD_ROOT -> ROOT) =====
 {
   ROOT=process.env.OLD_ROOT;
   const ctx=await browser.createBrowserContext(); const {page,errors}=await newPage(ctx);
@@ -141,15 +141,16 @@ const idbDocs=(page)=>page.evaluate(()=>new Promise((res,rej)=>{
   await page.type('#bookmark-name','Avant MAJ');
   await page.$$eval('#dialog-bookmark button',els=>els.find(b=>b.value==='save').click()); await sleep(600);
   let data=await idbDocs(page);
-  check('v1.2.3 : données créées sans empreinte', data.docs[0].sha256===null&&data.states.length===1&&data.bookmarks.length===1);
-  // bascule du serveur vers v1.2.4, même origine
+  check('ancienne version : données créées', data.states.length===1&&data.bookmarks.length===1);
+  // bascule du serveur vers la nouvelle version, même origine
   ROOT=process.env.ROOT;
   await page.evaluate(async()=>{const regs=await navigator.serviceWorker.getRegistrations();
     for(const r of regs) await r.update().catch(()=>{});});
   await sleep(2500);
   await page.reload({waitUntil:'networkidle0'}); await sleep(1500);
   const v=await page.$eval('#app-version',e=>e.textContent.trim());
-  check('après MAJ version v1.2.4', v==='v1.2.4', v);
+  const expected=(fs.readFileSync(path.join(process.env.ROOT,'app.js'),'utf8').match(/const APP_VERSION = '(v[\d.]+)'/)||[])[1];
+  check('après MAJ version '+expected, v===expected, v);
   data=await idbDocs(page);
   check('progression+signet intacts après MAJ', data.states.length===1&&data.bookmarks.length===1&&data.bookmarks[0].name==='Avant MAJ');
   check('livre toujours en bibliothèque', await page.$$eval('.doc-card',els=>els.length)===1);
@@ -157,6 +158,6 @@ const idbDocs=(page)=>page.evaluate(()=>new Promise((res,rej)=>{
   await ctx.close();
 }
 
-console.log(`\n[ciblés v1.2.4] ${pass} réussis, ${fail} échecs`);
+console.log(`\n[ciblés] ${pass} réussis, ${fail} échecs`);
 if(failures.length)console.log('Échecs:',failures.join(' ; '));
 await browser.close(); server.close(); process.exit(fail?1:0);

@@ -1,4 +1,4 @@
-// Lecture page par page — v1.2.4 publique, 100 % locale.
+// Lecture page par page — v1.2.5 publique, 100 % locale.
 // Les PDF et la progression vivent dans IndexedDB, sur l'appareil.
 // Aucune donnée n'est envoyée sur le réseau.
 
@@ -227,7 +227,7 @@ const app = {
    4. sw.js       : CACHE_VERSION (incrémenter) + commentaire
    5. README.md   : section de la nouvelle version
    6. manifest.webmanifest : champ "version" s'il est présent */
-const APP_VERSION = 'v1.2.4';
+const APP_VERSION = 'v1.2.5';
 const MAX_PDF_BYTES = 300 * 1024 * 1024; // au-delà, le navigateur risque de refuser le stockage
 const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3];
 const zoom = () => ZOOM_STEPS[app.zoomIndex];
@@ -299,7 +299,15 @@ async function renderLibrary() {
     const card = document.createElement('article');
     card.className = 'doc-card';
     card.innerHTML = `
-      <h3 title="${escapeHtml(doc.title)}">${escapeHtml(doc.title)}</h3>
+      <div class="doc-head">
+        <h3 title="${escapeHtml(doc.title)}">${escapeHtml(doc.title)}</h3>
+        <span class="doc-icon-actions">
+          <button class="doc-icon-btn" data-action="rename" title="Renommer"
+                  aria-label="Renommer ${escapeHtml(doc.title)}">✎</button>
+          <button class="doc-icon-btn doc-icon-danger" data-action="delete" title="Supprimer"
+                  aria-label="Supprimer ${escapeHtml(doc.title)}">🗑</button>
+        </span>
+      </div>
       <p class="doc-meta">${read} page${read > 1 ? 's' : ''} lue${read > 1 ? 's' : ''}
         sur ${doc.numPages} · ${percent}&nbsp;%</p>
       <div class="progress-track" role="progressbar" aria-valuenow="${percent}"
@@ -307,12 +315,10 @@ async function renderLibrary() {
         <div class="progress-fill" style="width:${percent}%"></div>
       </div>
       <div class="doc-actions">
-        <button class="btn btn-primary" data-action="resume">
+        <button class="btn btn-primary btn-resume" data-action="resume">
           ${resume ? `▶ Reprendre · page ${resume}` : '↺ Relire depuis le début'}
         </button>
-        <button class="btn btn-outline" data-action="map">▦ Carte</button>
-        <button class="btn btn-outline btn-icon" data-action="rename" aria-label="Renommer ${escapeHtml(doc.title)}">✎</button>
-        <button class="btn btn-outline btn-icon" data-action="delete" aria-label="Supprimer ${escapeHtml(doc.title)}">🗑</button>
+        <button class="btn btn-outline btn-map" data-action="map">▦ Carte</button>
       </div>`;
 
     card.querySelector('[data-action="resume"]').addEventListener('click', () =>
