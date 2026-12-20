@@ -1,0 +1,162 @@
+import puppeteer from 'puppeteer-core';
+import fs from 'node:fs'; import http from 'node:http'; import path from 'node:path'; import crypto from 'node:crypto';
+let ROOT = process.env.ROOT;
+const CHROME=process.env.CHROME||'/usr/bin/chromium';
+let pass=0,fail=0; const failures=[];
+const check=(n,c,x='')=>{c?pass++:(fail++,failures.push(n+' '+x),console.log('FAIL',n,x));};
+const mime={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png','.ico':'image/x-icon'};
+const server=http.createServer((req,res)=>{let p=decodeURIComponent(new URL(req.url,'http://x').pathname); if(p.endsWith('/'))p+='index.html';
+ const f=path.join(ROOT,p); if(!fs.existsSync(f)||fs.statSync(f).isDirectory()){res.writeHead(404);return res.end();}
+ res.writeHead(200,{'Content-Type':mime[path.extname(f)]||'application/octet-stream','Cache-Control':'no-store'}); fs.createReadStream(f).pipe(res);});
+await new Promise(r=>server.listen(0,'127.0.0.1',r));
+const BASE=`http://127.0.0.1:${server.address().port}/`;
+const browser=await puppeteer.launch({executablePath:CHROME,headless:'new',args:['--no-sandbox','--disable-dev-shm-usage']});
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const shaA=crypto.createHash('sha256').update(fs.readFileSync('tests/fixtures/livre-a.pdf')).digest('hex');
+const shaB=crypto.createHash('sha256').update(fs.readFileSync('tests/fixtures/livre-b.pdf')).digest('hex');
+console.log('shaA',shaA.slice(0,12),'shaB',shaB.slice(0,12));
+
+async function newPage(ctx){
+  const page=await ctx.newPage(); const errors=[];
+  page.on('console',m=>{if(m.type()==='error')errors.push(m.text());});
+  page.on('pageerror',e=>errors.push(String(e)));
+  await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
+  return {page,errors};
+}
+const idbDocs=(page)=>page.evaluate(()=>new Promise((res,rej)=>{
+  const r=indexedDB.open('lecture-page-par-page'); r.onsuccess=()=>{const db=r.result;
+    const tx=db.transaction(['documents','pageStates','bookmarks'],'readonly');
+    const out={}; let n=0; const done=()=>{if(++n===3)res(out);};
+    tx.objectStore('documents').getAll().onsuccess=e=>{out.docs=e.target.result.map(d=>({id:d.id,title:d.title,numPages:d.numPages,sha256:d.sha256||null}));done();};
+    tx.objectStore('pageStates').getAll().onsuccess=e=>{out.states=e.target.result;done();};
+    tx.objectStore('bookmarks').getAll().onsuccess=e=>{out.bookmarks=e.target.result;done();};
+  }; r.onerror=()=>rej(r.error);}));
+
+// ===== Contexte 1 : restauration exacte entre doublons =====
+{
+  const ctx=await browser.createBrowserContext(); const {page,errors}=await newPage(ctx);
+  await page.goto(BASE,{waitUntil:'networkidle0'});
+  const input=await page.$('#file-input');
+  await input.uploadFile('tests/fixtures/livre-a.pdf','tests/fixtures/livre-b.pdf');
+  await page.waitForFunction(()=>document.querySelectorAll('.doc-card').length===2);
+  let data=await idbDocs(page);
+  check('empreintes stockées à l\'import', data.docs.every(d=>d.sha256), JSON.stringify(data.docs));
+  check('empreintes = SHA-256 réels', data.docs.some(d=>d.sha256===shaA)&&data.docs.some(d=>d.sha256===shaB));
+  // sauvegarde v3 visant le livre B uniquement (page 5 lue, signet)
+  const backup={app:'lecture-page-par-page',type:'progress-backup',version:3,appVersion:'v1.2.4',
+    exportedAt:new Date().toISOString(),documents:[{title:'Tafseer Demo',numPages:12,sha256:shaB,lastPage:6,
+    states:[{page:5,state:'read'}],bookmarks:[{page:5,name:'Cible B'}]}]};
+  fs.writeFileSync('tests/fixtures/backup-b.json',JSON.stringify(backup));
+  const binput=await page.$('#backup-input'); await binput.uploadFile('tests/fixtures/backup-b.json');
+  await sleep(1500);
+  data=await idbDocs(page);
+  const docB=data.docs.find(d=>d.sha256===shaB), docA=data.docs.find(d=>d.sha256===shaA);
+  check('restauration sur le bon exemplaire (B)', data.states.length===1&&data.states[0].docId===docB.id&&data.states[0].page===5, JSON.stringify(data.states));
+  check('exemplaire A intact', !data.states.some(s=>s.docId===docA.id));
+  check('signet restauré sur B', data.bookmarks.length===1&&data.bookmarks[0].docId===docB.id);
+  const dlg=await page.$eval('#backup-result-text',e=>e.textContent);
+  check('dialogue restauration OK', dlg.includes('restaurée'), dlg.slice(0,120));
+  await page.$$eval('#dialog-backup button',els=>els[0].click()); await sleep(400);
+
+  // sauvegarde v3 empreinte inconnue : ne pas deviner par le titre
+  const backupX={...backup,documents:[{title:'Tafseer Demo',numPages:12,sha256:'0'.repeat(64),lastPage:2,states:[{page:1,state:'read'}],bookmarks:[]}]};
+  fs.writeFileSync('tests/fixtures/backup-x.json',JSON.stringify(backupX));
+  await binput.uploadFile('tests/fixtures/backup-x.json'); await sleep(1500);
+  data=await idbDocs(page);
+  check('empreinte inconnue : aucune restauration devinée', data.states.length===1);
+  const dlgX=await page.$eval('#backup-result-text',e=>e.textContent);
+  check('message empreinte ne correspond pas', dlgX.includes('empreinte'), dlgX.slice(0,160));
+  await page.$$eval('#dialog-backup button',els=>els[0].click()); await sleep(400);
+
+  // renommer les deux exemplaires au même titre (cas réel d'ambiguïté)
+  await page.evaluate(()=>new Promise((res,rej)=>{const r=indexedDB.open('lecture-page-par-page');
+    r.onsuccess=()=>{const db=r.result;const tx=db.transaction('documents','readwrite');const st=tx.objectStore('documents');
+      st.getAll().onsuccess=e=>{for(const d of e.target.result){d.title='Tafseer Demo';st.put(d);}};tx.oncomplete=res;tx.onerror=()=>rej(tx.error);};}));
+  // ancienne sauvegarde v2 sans empreinte + doublons : ambigu, signalé, rien écrasé
+  const backupOld={app:'lecture-page-par-page',type:'progress-backup',version:2,documents:[
+    {title:'Tafseer Demo',numPages:12,lastPage:3,states:[{page:1,state:'read'},{page:2,state:'read'}],bookmarks:[]}]};
+  fs.writeFileSync('tests/fixtures/backup-old.json',JSON.stringify(backupOld));
+  await binput.uploadFile('tests/fixtures/backup-old.json'); await sleep(1500);
+  data=await idbDocs(page);
+  check('ancienne sauvegarde ambiguë : rien écrasé', data.states.length===1&&data.states[0].page===5);
+  const dlgO=await page.$eval('#backup-result-text',e=>e.textContent);
+  check('ambiguïté signalée clairement', dlgO.includes('plusieurs livres'), dlgO.slice(0,160));
+  await page.$$eval('#dialog-backup button',els=>els[0].click()); await sleep(300);
+  check('contexte1 zéro erreur console', errors.length===0, errors.join('|'));
+  await ctx.close();
+}
+
+// ===== Contexte 2 : document préexistant sans empreinte + ancienne sauvegarde unique =====
+{
+  const ctx=await browser.createBrowserContext(); const {page,errors}=await newPage(ctx);
+  await page.goto(BASE,{waitUntil:'networkidle0'});
+  const input=await page.$('#file-input');
+  await input.uploadFile('tests/fixtures/protocole.pdf');
+  await page.waitForFunction(()=>document.querySelectorAll('.doc-card').length===1);
+  // simuler un document d'avant v1.2.4 : retirer l'empreinte
+  await page.evaluate(()=>new Promise((res,rej)=>{const r=indexedDB.open('lecture-page-par-page');
+    r.onsuccess=()=>{const db=r.result;const tx=db.transaction('documents','readwrite');const st=tx.objectStore('documents');
+      st.getAll().onsuccess=e=>{const d=e.target.result[0];delete d.sha256;st.put(d);};tx.oncomplete=res;tx.onerror=()=>rej(tx.error);};}));
+  let data=await idbDocs(page);
+  check('préexistant sans empreinte (simulation)', data.docs[0].sha256===null);
+  // ancienne sauvegarde v1 (sans signets ni empreinte), correspondance unique
+  const backupV1={app:'lecture-page-par-page',type:'progress-backup',version:1,documents:[
+    {title:'protocole',numPages:6,lastPage:4,states:[{page:1,state:'read'},{page:2,state:'read'},{page:3,state:'reread'}]}]};
+  fs.writeFileSync('tests/fixtures/backup-v1.json',JSON.stringify(backupV1));
+  const binput=await page.$('#backup-input'); await binput.uploadFile('tests/fixtures/backup-v1.json');
+  await sleep(1500);
+  data=await idbDocs(page);
+  check('ancienne sauvegarde unique restaurée', data.states.length===3, JSON.stringify(data.states));
+  check('empreinte calculée paresseusement', !!data.docs[0].sha256);
+  await page.$$eval('#dialog-backup button',els=>els[0].click()); await sleep(300);
+
+  // date de sauvegarde : jamais exportée -> rappel ; export -> date ; ancienne -> rappel
+  let card=await page.$eval('#backup-last',e=>e.textContent);
+  check('rappel aucune sauvegarde', card.includes('Aucune sauvegarde'), card);
+  const client=await page.createCDPSession();
+  fs.mkdirSync('tests/fixtures/dl2',{recursive:true});
+  await client.send('Page.setDownloadBehavior',{behavior:'allow',downloadPath:'tests/fixtures/dl2'});
+  await page.click('#btn-export-backup'); await sleep(1500);
+  card=await page.$eval('#backup-last',e=>e.textContent);
+  check('date affichée après export', card.includes('Dernière sauvegarde'), card);
+  await page.evaluate(()=>localStorage.setItem('lppp-last-backup-at',String(Date.now()-40*24*3600*1000)));
+  await page.reload({waitUntil:'networkidle0'}); await sleep(800);
+  card=await page.$eval('#backup-last',e=>e.textContent);
+  check('rappel sauvegarde > 30 jours', card.includes('plus d\'un mois'), card);
+  check('contexte2 zéro erreur console', errors.length===0, errors.join('|'));
+  await ctx.close();
+}
+
+// ===== Contexte 3 : montée v1.2.3 -> v1.2.4 même origine =====
+{
+  ROOT=process.env.OLD_ROOT;
+  const ctx=await browser.createBrowserContext(); const {page,errors}=await newPage(ctx);
+  await page.goto(BASE,{waitUntil:'networkidle0'});
+  const input=await page.$('#file-input');
+  await input.uploadFile('tests/fixtures/livre-a.pdf');
+  await page.waitForFunction(()=>document.querySelectorAll('.doc-card').length===1);
+  await page.$$eval('.doc-card [data-action="resume"]',els=>els[0].click()); await sleep(1500);
+  await page.click('#btn-mark-read'); await sleep(700);
+  await page.click('#btn-bookmark-page'); await sleep(400);
+  await page.type('#bookmark-name','Avant MAJ');
+  await page.$$eval('#dialog-bookmark button',els=>els.find(b=>b.value==='save').click()); await sleep(600);
+  let data=await idbDocs(page);
+  check('v1.2.3 : données créées sans empreinte', data.docs[0].sha256===null&&data.states.length===1&&data.bookmarks.length===1);
+  // bascule du serveur vers v1.2.4, même origine
+  ROOT=process.env.ROOT;
+  await page.evaluate(async()=>{const regs=await navigator.serviceWorker.getRegistrations();
+    for(const r of regs) await r.update().catch(()=>{});});
+  await sleep(2500);
+  await page.reload({waitUntil:'networkidle0'}); await sleep(1500);
+  const v=await page.$eval('#app-version',e=>e.textContent.trim());
+  check('après MAJ version v1.2.4', v==='v1.2.4', v);
+  data=await idbDocs(page);
+  check('progression+signet intacts après MAJ', data.states.length===1&&data.bookmarks.length===1&&data.bookmarks[0].name==='Avant MAJ');
+  check('livre toujours en bibliothèque', await page.$$eval('.doc-card',els=>els.length)===1);
+  check('contexte3 zéro erreur console', errors.length===0, errors.join('|'));
+  await ctx.close();
+}
+
+console.log(`\n[ciblés v1.2.4] ${pass} réussis, ${fail} échecs`);
+if(failures.length)console.log('Échecs:',failures.join(' ; '));
+await browser.close(); server.close(); process.exit(fail?1:0);

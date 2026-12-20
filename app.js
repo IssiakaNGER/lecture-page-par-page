@@ -1,4 +1,4 @@
-// Lecture page par page — v1.2.2 publique, 100 % locale.
+// Lecture page par page — v1.2.4 publique, 100 % locale.
 // Les PDF et la progression vivent dans IndexedDB, sur l'appareil.
 // Aucune donnée n'est envoyée sur le réseau.
 
@@ -13,7 +13,7 @@ const STANDARD_FONT_URL = new URL('./vendor/standard_fonts/', import.meta.url).h
 /* ============================================================
    IndexedDB
    - documents  : { id, title, fileName, size, numPages, blob,
-                    addedAt, lastPage, lastOpenedAt }
+                    addedAt, lastPage, lastOpenedAt, sha256? }
    - pageStates : { docId, page, state: 'read' | 'reread' }
                   (absence d'enregistrement = page à lire)
    - bookmarks  : { docId, page, name } (un signet par page et livre)
@@ -218,7 +218,16 @@ const app = {
   fsHideTimer: null,
 };
 
-const APP_VERSION = 'v1.2.2';
+/* SOURCE UNIQUE DE VÉRITÉ pour la version affichée.
+   Procédure de release — mettre à jour ENSEMBLE, puis lancer
+   tests/version-coherence.mjs qui vérifie la cohérence :
+   1. app.js      : APP_VERSION ci-dessous + commentaire d'en-tête
+   2. index.html  : <span id="app-version">
+   3. privacy.html: pied de page
+   4. sw.js       : CACHE_VERSION (incrémenter) + commentaire
+   5. README.md   : section de la nouvelle version
+   6. manifest.webmanifest : champ "version" s'il est présent */
+const APP_VERSION = 'v1.2.4';
 const MAX_PDF_BYTES = 300 * 1024 * 1024; // au-delà, le navigateur risque de refuser le stockage
 const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3];
 const zoom = () => ZOOM_STEPS[app.zoomIndex];
@@ -274,6 +283,7 @@ async function renderLibrary() {
   }
 
   docs.sort((a, b) => (b.lastOpenedAt || b.addedAt) - (a.lastOpenedAt || a.addedAt));
+  updateBackupCard(allStates.length > 0);
 
   const list = $('library-list');
   list.innerHTML = '';
@@ -385,6 +395,7 @@ async function importFiles(fileList) {
         numPages: pdf.numPages,
         blob: file,
         addedAt: Date.now(),
+        sha256: await sha256Hex(buffer).catch(() => null),
         lastPage: 1,
         lastOpenedAt: Date.now(),
       };
@@ -1772,13 +1783,68 @@ document.addEventListener('fullscreenchange', () => {
 /* ============================================================
    Sauvegarde et restauration de la progression
    Format JSON : aucun PDF, seulement titres, nombres de pages,
-   états de pages, signets et dernière page. Réassociation par
-   titre normalisé + nombre de pages.
+   empreintes SHA-256, états de pages, signets et dernière page.
+   Réassociation prioritaire par empreinte exacte, repli titre
+   normalisé + nombre de pages pour les anciennes sauvegardes.
    ============================================================ */
 
 const normalizeTitle = (title) => String(title || '')
   .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
   .toLowerCase().replace(/\s+/g, ' ').trim();
+
+// Empreinte SHA-256 du PDF : identifie le document à coup sûr lors
+// d'une restauration, même si deux livres portent le même titre et
+// le même nombre de pages. Calculée localement, jamais envoyée.
+const SHA256_RE = /^[0-9a-f]{64}$/;
+async function sha256Hex(buffer) {
+  if (!crypto.subtle) return null;
+  const digest = await crypto.subtle.digest('SHA-256', buffer);
+  return [...new Uint8Array(digest)]
+    .map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+// Documents importés avant la v1.2.4 : empreinte calculée paresseusement
+// au premier besoin (export ou restauration), puis mémorisée.
+async function ensureDocSha(doc) {
+  if (doc.sha256 && SHA256_RE.test(doc.sha256)) return doc.sha256;
+  try {
+    const buffer = await doc.blob.arrayBuffer();
+    const sha = await sha256Hex(buffer);
+    if (sha) {
+      doc.sha256 = sha;
+      await dbPutDoc(doc).catch(() => {});
+    }
+    return sha;
+  } catch {
+    return null;
+  }
+}
+
+const LAST_BACKUP_KEY = 'lppp-last-backup-at';
+function lastBackupAt() {
+  try {
+    const v = Number(localStorage.getItem(LAST_BACKUP_KEY));
+    return v > 0 ? v : null;
+  } catch { return null; }
+}
+function updateBackupCard(hasProgress) {
+  const el = $('backup-last');
+  if (!el) return;
+  const at = lastBackupAt();
+  const fmt = (ts) => new Date(ts).toLocaleDateString('fr-FR',
+    { day: 'numeric', month: 'long', year: 'numeric' });
+  if (!at) {
+    el.textContent = hasProgress
+      ? '⚠️ Aucune sauvegarde exportée pour le moment : si cet appareil '
+        + 'est perdu ou réinitialisé, ta progression le sera aussi. '
+        + 'Un export prend quelques secondes.'
+      : 'Aucune sauvegarde exportée pour le moment.';
+  } else if (hasProgress && Date.now() - at > 30 * 24 * 3600 * 1000) {
+    el.textContent = `⚠️ Dernière sauvegarde : ${fmt(at)} — elle date de `
+      + 'plus d\'un mois. Pense à en exporter une nouvelle.';
+  } else {
+    el.textContent = `✓ Dernière sauvegarde : ${fmt(at)}.`;
+  }
+}
 
 async function exportBackup() {
   const [docs, allStates, allBookmarks] = await Promise.all([
@@ -1798,15 +1864,18 @@ async function exportBackup() {
     if (!bookmarksByDoc.has(bm.docId)) bookmarksByDoc.set(bm.docId, []);
     bookmarksByDoc.get(bm.docId).push({ page: bm.page, name: bm.name });
   }
+  // Empreintes à jour avant export (documents anciens inclus).
+  for (const doc of docs) await ensureDocSha(doc);
   const backup = {
     app: 'lecture-page-par-page',
     type: 'progress-backup',
-    version: 2, // v2 : signets inclus ; les anciennes sauvegardes v1 restent acceptées
+    version: 3, // v3 : empreinte SHA-256 ; v1/v2 restent acceptées
     appVersion: APP_VERSION,
     exportedAt: new Date().toISOString(),
     documents: docs.map((doc) => ({
       title: doc.title,
       numPages: doc.numPages,
+      sha256: doc.sha256 || null,
       lastPage: doc.lastPage || 1,
       states: (statesByDoc.get(doc.id) || []).sort((a, b) => a.page - b.page),
       bookmarks: (bookmarksByDoc.get(doc.id) || []).sort((a, b) => a.page - b.page),
@@ -1822,6 +1891,8 @@ async function exportBackup() {
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 4000);
+  try { localStorage.setItem(LAST_BACKUP_KEY, String(Date.now())); } catch { /* stockage refusé */ }
+  updateBackupCard(true);
   toast('Sauvegarde exportée. Garde-la précieusement !');
 }
 
@@ -1848,9 +1919,13 @@ async function importBackup(file) {
   }
 
   const docs = await dbGetAllDocs();
+  // Empreintes des documents présents (anciens inclus) pour un
+  // rapprochement exact quand la sauvegarde en contient une.
+  for (const doc of docs) await ensureDocSha(doc);
   const used = new Set();
   const restored = [];
   const missing = [];
+  const ambiguous = [];
   const failed = [];
 
   for (const saved of backup.documents) {
@@ -1858,12 +1933,33 @@ async function importBackup(file) {
         || !Number.isInteger(saved.numPages) || !Array.isArray(saved.states)) {
       continue;
     }
-    const match = docs.find((doc) => !used.has(doc.id)
-      && doc.numPages === saved.numPages
-      && normalizeTitle(doc.title) === normalizeTitle(saved.title));
-    if (!match) {
-      missing.push(saved);
-      continue;
+    const savedSha = (typeof saved.sha256 === 'string'
+      && SHA256_RE.test(saved.sha256)) ? saved.sha256 : null;
+    let match = null;
+    if (savedSha) {
+      // Empreinte présente : correspondance exacte exigée. Si aucun
+      // document ne la porte, on ne devine pas par le titre — ce
+      // pourrait être une autre édition du même livre.
+      match = docs.find((doc) => !used.has(doc.id) && doc.sha256 === savedSha);
+      if (!match) {
+        missing.push({ ...saved, shaMismatch: true });
+        continue;
+      }
+    } else {
+      // Ancienne sauvegarde sans empreinte : titre + pages, mais
+      // seulement si un seul document correspond (sinon ambigu).
+      const candidates = docs.filter((doc) => !used.has(doc.id)
+        && doc.numPages === saved.numPages
+        && normalizeTitle(doc.title) === normalizeTitle(saved.title));
+      if (!candidates.length) {
+        missing.push(saved);
+        continue;
+      }
+      if (candidates.length > 1) {
+        ambiguous.push(saved);
+        continue;
+      }
+      [match] = candidates;
     }
     used.add(match.id);
 
@@ -1944,12 +2040,21 @@ async function importBackup(file) {
       + '</ul>';
   }
   if (missing.length) {
-    html += '<p>📚 Ces livres de la sauvegarde ne sont pas encore dans ta bibliothèque. '
-      + 'Importe d\'abord leur PDF (avec le même titre), puis réimporte la sauvegarde :</p><ul>'
+    html += '<p>📚 Ces livres de la sauvegarde ne sont pas encore dans ta bibliothèque'
+      + ' (ou pas dans la même édition : l\'empreinte du PDF ne correspond pas). '
+      + 'Importe d\'abord le PDF exact, puis réimporte la sauvegarde :</p><ul>'
       + missing.map((m) => `<li><strong>${escapeHtml(m.title)}</strong> (${m.numPages} pages)</li>`).join('')
       + '</ul>';
   }
-  if (!restored.length && !missing.length && !failed.length) {
+  if (ambiguous.length) {
+    html += '<p>❓ Sauvegarde ancienne sans empreinte, et plusieurs livres portent '
+      + 'le même titre et le même nombre de pages : impossible de savoir lequel '
+      + 'restaurer sans risquer de se tromper. Renomme temporairement les autres '
+      + 'exemplaires, puis réimporte la sauvegarde :</p><ul>'
+      + ambiguous.map((m) => `<li><strong>${escapeHtml(m.title)}</strong> (${m.numPages} pages)</li>`).join('')
+      + '</ul>';
+  }
+  if (!restored.length && !missing.length && !failed.length && !ambiguous.length) {
     html = '<p>La sauvegarde ne contenait aucun livre exploitable.</p>';
   }
   showBackupResult('Import de la sauvegarde', html);

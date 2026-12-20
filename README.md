@@ -39,9 +39,27 @@ la marques comme **lue**, et l'application te ramène toujours à la
 - **Marquer une plage** : restaurer d'un coup une progression déjà faite
   (par exemple les pages 1 à 18).
 - **Sauvegarde de la progression** : exporter tes pages lues et tes signets en JSON et
-  les réimporter sur un autre téléphone ou navigateur.
+  les réimporter sur un autre téléphone ou navigateur. Chaque PDF est
+  identifié par son empreinte SHA-256 : la progression se rattache au
+  document exact, même entre deux éditions de même titre.
 - **Hors ligne complet** après la première visite, **aucun compte**,
   aucune publicité, aucun suivi.
+
+## Fiabilisation et visuel ordinateur v1.2.4
+
+- **Version affichée corrigée** (elle était restée à v1.2.2) et source
+  unique de vérité, vérifiée par un test automatisé.
+- **Grand écran** : largeur contenue et centrée, bibliothèque en grille
+  de cartes proportionnées, lecteur à taille humaine. Le mobile est
+  inchangé.
+- **Empreinte SHA-256 des PDF** : calculée à l'import, incluse dans la
+  sauvegarde ; restauration exacte entre deux livres de même titre et
+  même nombre de pages, anciennes sauvegardes toujours acceptées,
+  ambiguïtés signalées plutôt que devinées.
+- **Date de dernière sauvegarde** affichée, avec rappel doux si aucune
+  sauvegarde ou si elle date de plus d'un mois.
+- **Tests de non-régression** déposés dans `tests/` (voir
+  `tests/README.md`), hors du site servi.
 
 ## Finition visuelle v1.2.3
 
@@ -175,16 +193,3 @@ https://github.com/IssiakaNGER/lecture-page-par-page/issues
 
 [MIT](LICENSE) — © 2026 Issiaka Mainassara. Utilise-la, partage-la,
 améliore-la : qu'elle profite au plus grand nombre.
-
-## Déploiement GitHub Pages (ce dépôt)
-
-Ce dépôt est publié par le workflow `.github/workflows/pages.yml` :
-à chaque push sur `main`, GitHub Actions assemble le site et le déploie
-sur GitHub Pages (activation unique : **Settings → Pages → Build and
-deployment → Source : GitHub Actions**).
-
-Note technique : les fichiers binaires et annexes (icônes PNG,
-`privacy.html`, captures, tables de caractères et polices de PDF.js)
-sont regroupés dans `binary-assets.zip.b64` ; le workflow les décode et
-les remet à leur place avant publication, sans qu'il soit nécessaire de
-modifier le workflow à chaque nouveau fichier du site.

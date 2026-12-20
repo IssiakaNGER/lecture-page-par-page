@@ -471,3 +471,34 @@ dialog input[type="number"] {
   .search-row .btn { width:100%; }
   .map-summary .btn { margin-left:0; }
 }
+
+/* ---------- Date de dernière sauvegarde ---------- */
+.backup-last { font-weight: 600; color: var(--green); }
+.backup-last:empty { display: none; }
+
+/* ---------- Grand écran (ordinateur) v1.2.4 ----------
+   Le mobile ne change pas : ces règles ne s'appliquent qu'à
+   partir de 900 px. Largeur contenue et centrée, fond doux
+   autour, cartes et boutons à taille humaine. */
+@media (min-width: 900px) {
+  body {
+    background:
+      radial-gradient(1200px 600px at 50% -10%, #eef3ec 0%, var(--cream) 60%);
+  }
+  #view-library, #view-map { max-width: 1020px; padding-top: 28px; }
+  #view-reader { max-width: 780px; padding-top: 20px; }
+  .library-list {
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    gap: 18px;
+  }
+  .doc-card, .card {
+    box-shadow: 0 2px 10px rgba(29, 42, 39, 0.06);
+  }
+  .library-actions .btn-big { max-width: 520px; margin: 0 auto; }
+  .onboarding, .install-help, .backup { max-width: 760px; }
+  .tool-btn { font-size: 0.95rem; min-height: 56px; }
+  .page-scroll { max-height: max(320px, calc(100dvh - 430px)); }
+  .reader-stage { box-shadow: 0 6px 28px rgba(29, 42, 39, 0.14); }
+  .action-bar { background: transparent; }
+  .app-header h1 { font-size: 1.6rem; }
+}

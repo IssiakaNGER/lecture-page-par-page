@@ -4,7 +4,7 @@
 // cache à la première utilisation.
 // Pour publier une mise à jour : augmenter CACHE_VERSION ci-dessous.
 
-const CACHE_VERSION = 'lppp-v7'; // v1.2.3 finition visuelle : surlignage pâle, boutons réorganisés
+const CACHE_VERSION = 'lppp-v8'; // v1.2.4 fiabilisation + visuel ordinateur
 
 const PRECACHE = [
   './',
