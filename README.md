@@ -48,6 +48,16 @@ la marques comme **lue**, et l'application te ramène toujours à la
 - **Hors ligne complet** après la première visite, **aucun compte**,
   aucune publicité, aucun suivi.
 
+## Espace utilisé v1.4.3
+
+- **Ordre de grandeur dans la bibliothèque** : la carte Sauvegarde
+  affiche l'espace utilisé sur l'appareil (environ), avec la part des
+  documents et celle de l'application et de ses caches quand le
+  navigateur permet de l'estimer. Chaque document affiche aussi sa
+  taille approximative. Tout reste local : le navigateur compte ce
+  poids dans ses propres données, d'où l'absence de l'application
+  dans la liste Android.
+
 ## Relire depuis le début v1.4.2
 
 - **Recommencer pour de vrai** : quand un document est terminé,

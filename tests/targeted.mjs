@@ -784,6 +784,166 @@ const idbDocs=(page)=>page.evaluate(()=>new Promise((res,rej)=>{
 }
 
 
+// ===== Contexte 10 : espace utilisé v1.4.3 (estimate simulé) =====
+{
+  const ctx=await browser.createBrowserContext(); const {page,errors}=await newPage(ctx);
+  await page.evaluateOnNewDocument(()=>{
+    Object.defineProperty(StorageManager.prototype,'estimate',{
+      configurable:true,
+      value:async()=>({usage:Math.round(2.5*1024*1024*1024),quota:10*1024*1024*1024}),
+    });
+  });
+  await page.goto(BASE,{waitUntil:'networkidle0'});
+  const input=await page.$('#file-input');
+  await input.uploadFile('tests/fixtures/livre-a.pdf','tests/fixtures/livre.txt',
+    'tests/fixtures/images/page-1.png','tests/fixtures/images/page-2.png',
+    'tests/fixtures/images/page-10.png');
+  await page.waitForFunction(()=>document.querySelectorAll('.doc-card').length===3,{timeout:20000});
+  await page.waitForFunction(()=>
+    document.querySelector('#storage-usage-total').textContent.includes('2,5 Go'),
+    {timeout:10000});
+  const usage=await page.evaluate(()=>({
+    total:document.querySelector('#storage-usage-total').textContent,
+    detail:document.querySelector('#storage-usage-detail').textContent,
+    note:document.querySelector('.storage-usage-note').textContent,
+    cards:[...document.querySelectorAll('.doc-card')].map(c=>({
+      badge:c.querySelector('.format-badge').textContent,
+      meta:c.querySelector('.doc-meta').textContent.replace(/\s+/g,' '),
+    })),
+  }));
+  console.log('espace v1.4.3:',JSON.stringify(usage));
+  check('v1.4.3 total estimé en Go décimale française',
+    usage.total.includes('Espace utilisé sur cet appareil : environ 2,5 Go'),usage.total);
+  check('v1.4.3 détail documents + application/caches',
+    /Documents : environ [\d,]+ (Ko|Mo)/.test(usage.detail)
+    &&usage.detail.includes('Application et caches : environ 2,5 Go'),usage.detail);
+  check('v1.4.3 note navigateur/Android honnête',
+    usage.note.includes('Tout reste sur cet appareil')
+    &&usage.note.includes('navigateur compte ce poids')
+    &&usage.note.includes('liste Android'),usage.note);
+  const pdfCard=usage.cards.find(c=>c.badge==='PDF');
+  const imgCard=usage.cards.find(c=>c.badge==='Images');
+  const txtCard=usage.cards.find(c=>c.badge==='Texte');
+  check('v1.4.3 taille PDF par document (7 114 octets = 6,9 Ko)',
+    !!pdfCard&&pdfCard.meta.includes('environ 6,9 Ko'),JSON.stringify(usage.cards));
+  check('v1.4.3 taille images par document (assets additionnés)',
+    !!imgCard&&imgCard.meta.includes('environ 23 Ko'),JSON.stringify(usage.cards));
+  check('v1.4.3 taille texte inclut source + pages dérivées',
+    !!txtCard&&/environ (?:[3-9]\d|\d{3}) Ko|environ [\d,]+ Mo/.test(txtCard.meta),
+    JSON.stringify(usage.cards));
+  const docsBytes=(text)=>{
+    const m=text.match(/Documents : environ ([\d,]+) (Ko|Mo|Go)/);
+    if(!m)return NaN;
+    const mult={Ko:1024,Mo:1024**2,Go:1024**3}[m[2]];
+    return parseFloat(m[1].replace(',','.'))*mult;
+  };
+  const beforeBytes=docsBytes(usage.detail);
+  // petit écran + thèmes : aucun débordement du bloc espace
+  await page.setViewport({width:320,height:700,isMobile:true,hasTouch:true});
+  for(const theme of ['night','sepia','light']){
+    await page.click(`#view-library [data-theme-choice="${theme}"]`); await sleep(250);
+    const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth);
+    check(`v1.4.3 espace 320px thème ${theme} sans débordement`,overflow<=0,String(overflow));
+  }
+  await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
+  // suppression : dialogue annonce la taille, détail documents diminue
+  await page.evaluate(()=>{const c=[...document.querySelectorAll('.doc-card')]
+    .find(e=>e.querySelector('.format-badge')?.textContent==='PDF');
+    c.querySelector('[data-action="delete"]').click();});
+  await sleep(500);
+  const deleteText=await page.$eval('#delete-text',e=>e.textContent);
+  check('v1.4.3 suppression annonce la taille du document',
+    deleteText.includes('environ 6,9 Ko'),deleteText);
+  await page.$$eval('#dialog-delete button',els=>els.find(b=>b.value==='ok').click());
+  await page.waitForFunction(()=>document.querySelectorAll('.doc-card').length===2);
+  await page.waitForFunction((before)=>{
+    const text=document.querySelector('#storage-usage-detail').textContent;
+    const m=text.match(/Documents : environ ([\d,]+) (Ko|Mo|Go)/);
+    if(!m)return false;
+    const mult={Ko:1024,Mo:1024**2,Go:1024**3}[m[2]];
+    return parseFloat(m[1].replace(',','.'))*mult<before;
+  },{timeout:10000},beforeBytes);
+  check('v1.4.3 détail documents mis à jour après suppression',true);
+  // recommencement : les chiffres restent affichés et cohérents au retour
+  await page.evaluate(()=>{const c=[...document.querySelectorAll('.doc-card')]
+    .find(e=>e.querySelector('.format-badge')?.textContent==='Images');
+    c.querySelector('[data-action="resume"]').click();});
+  await sleep(1400);
+  await page.click('#btn-range'); await sleep(400);
+  await page.evaluate(()=>{document.querySelector('#range-from').value=1;
+    document.querySelector('#range-to').value=3;});
+  await page.$$eval('#dialog-range button',els=>els.find(b=>b.value==='read').click());
+  await sleep(800);
+  await page.click('#btn-back-library'); await sleep(700);
+  await page.evaluate(()=>{const c=[...document.querySelectorAll('.doc-card')]
+    .find(e=>e.querySelector('.format-badge')?.textContent==='Images');
+    c.querySelector('[data-action="resume"]').click();});
+  await sleep(500);
+  await page.$$eval('#dialog-restart button',els=>els.find(b=>b.value==='ok').click());
+  await sleep(1400);
+  await page.click('#btn-back-library'); await sleep(700);
+  const afterRestart=await page.evaluate(()=>({
+    total:document.querySelector('#storage-usage-total').textContent,
+    detail:document.querySelector('#storage-usage-detail').textContent,
+    img:[...document.querySelectorAll('.doc-card')]
+      .find(e=>e.querySelector('.format-badge')?.textContent==='Images')?.textContent||'',
+  }));
+  check('v1.4.3 espace toujours affiché après recommencement',
+    afterRestart.total.includes('environ 2,5 Go')
+    &&/Documents : environ/.test(afterRestart.detail)
+    &&/0\s%/.test(afterRestart.img),JSON.stringify(afterRestart));
+  check('contexte10 zéro erreur console',errors.length===0,errors.join('|'));
+  await ctx.close();
+}
+
+// ===== Contexte 11 : formatage Mo + repli sans storage.estimate =====
+{
+  const ctx=await browser.createBrowserContext(); const {page,errors}=await newPage(ctx);
+  await page.evaluateOnNewDocument(()=>{
+    if(sessionStorage.getItem('lppp-no-estimate')){
+      Object.defineProperty(navigator,'storage',{
+        configurable:true,value:{persist:async()=>false},
+      });
+    }else{
+      Object.defineProperty(StorageManager.prototype,'estimate',{
+        configurable:true,
+        value:async()=>({usage:Math.round(12.4*1024*1024),quota:1024*1024*1024}),
+      });
+    }
+  });
+  await page.goto(BASE,{waitUntil:'networkidle0'});
+  await page.waitForFunction(()=>
+    document.querySelector('#storage-usage-total').textContent.includes('12 Mo'),
+    {timeout:10000});
+  const mo=await page.evaluate(()=>({
+    total:document.querySelector('#storage-usage-total').textContent,
+    detail:document.querySelector('#storage-usage-detail').textContent,
+  }));
+  check('v1.4.3 formatage Mo sans fausse décimale',
+    mo.total.includes('environ 12 Mo')&&mo.detail.includes('Documents : environ 0 octet')
+    &&mo.detail.includes('Application et caches : environ 12 Mo'),JSON.stringify(mo));
+  await page.evaluate(()=>sessionStorage.setItem('lppp-no-estimate','1'));
+  await page.reload({waitUntil:'networkidle0'});
+  const input=await page.$('#file-input');
+  await input.uploadFile('tests/fixtures/livre-a.pdf');
+  await page.waitForFunction(()=>document.querySelectorAll('.doc-card').length===1);
+  await page.waitForFunction(()=>
+    document.querySelector('#storage-usage-detail').textContent.includes('non mesurables'),
+    {timeout:10000});
+  const fallback=await page.evaluate(()=>({
+    total:document.querySelector('#storage-usage-total').textContent,
+    detail:document.querySelector('#storage-usage-detail').textContent,
+  }));
+  check('v1.4.3 repli sans estimate : documents seuls, dit honnêtement',
+    fallback.total.includes('environ 6,9 Ko pour tes documents')
+    &&fallback.detail.includes('Documents : environ 6,9 Ko')
+    &&fallback.detail.includes('non mesurables dans ce navigateur'),
+    JSON.stringify(fallback));
+  check('contexte11 zéro erreur console',errors.length===0,errors.join('|'));
+  await ctx.close();
+}
+
+
 console.log(`\n[ciblés] ${pass} réussis, ${fail} échecs`);
 if(failures.length)console.log('Échecs:',failures.join(' ; '));
 await browser.close(); server.close(); process.exit(fail?1:0);

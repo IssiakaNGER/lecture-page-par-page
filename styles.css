@@ -750,3 +750,13 @@ body.immersive .image-page, .reader-stage:fullscreen .image-page { margin: auto;
 .action-row .btn { white-space: normal; line-height: 1.15; }
 .toast { border-radius: 24px; }
 [tabindex="-1"]:focus { outline: none; }
+
+/* ---------- Espace utilisé v1.4.3 ---------- */
+.storage-usage {
+  margin-top: 18px; padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+.storage-usage p { margin: 0 0 6px; overflow-wrap: anywhere; }
+.storage-usage-total { font-weight: 700; color: var(--green-text, var(--green)); }
+.storage-usage-detail { color: var(--ink); }
+.storage-usage-note { color: var(--muted); font-size: 0.92rem; }

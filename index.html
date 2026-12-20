@@ -106,12 +106,17 @@
         <input id="backup-input" class="file-input-accessible" type="file" accept="application/json,.json" aria-label="Importer une sauvegarde">
         <label class="btn btn-outline" for="backup-input">⬆ Importer une sauvegarde</label>
       </div>
+      <div class="storage-usage" aria-live="polite">
+        <p id="storage-usage-total" class="storage-usage-total">Espace utilisé sur cet appareil : calcul…</p>
+        <p id="storage-usage-detail" class="storage-usage-detail"></p>
+        <p class="storage-usage-note">Tout reste sur cet appareil. Le navigateur compte ce poids dans ses propres données, c'est pourquoi l'application n'apparaît pas séparément dans la liste Android.</p>
+      </div>
     </section>
 
     <footer class="app-footer">
       <p id="storage-note">Documents, progression et signets sont sauvegardés automatiquement sur cet appareil.</p>
       <p class="footer-links">
-        <span>Lecture page par page · <span id="app-version">v1.4.2</span></span>
+        <span>Lecture page par page · <span id="app-version">v1.4.3</span></span>
         <button id="btn-share" class="btn btn-ghost footer-share" type="button">↗ Partager</button>
         <a href="privacy.html">Confidentialité</a>
         <a href="https://github.com/IssiakaNGER/lecture-page-par-page/issues" target="_blank" rel="noopener noreferrer">Donner un retour</a>

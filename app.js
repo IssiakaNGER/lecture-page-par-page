@@ -1,4 +1,4 @@
-// Lecture page par page — v1.4.2 publique, 100 % locale.
+// Lecture page par page — v1.4.3 publique, 100 % locale.
 // Les documents et la progression vivent dans IndexedDB, sur l'appareil.
 // Aucune donnée n'est envoyée sur le réseau.
 
@@ -273,6 +273,10 @@ const app = {
   renderToken: 0,
   deferredInstall: null,
   fsHideTimer: null,
+  storageSizes: null,   // cache mémoire des tailles par document
+  storageSizesKey: '',
+  documentsBytes: null, // dernier total documents calculé
+  storageToken: 0,
 };
 
 /* SOURCE UNIQUE DE VÉRITÉ pour la version affichée.
@@ -284,7 +288,7 @@ const app = {
    4. sw.js       : CACHE_VERSION (incrémenter) + commentaire
    5. README.md   : section de la nouvelle version
    6. manifest.webmanifest : champ "version" s'il est présent */
-const APP_VERSION = 'v1.4.2';
+const APP_VERSION = 'v1.4.3';
 const MAX_PDF_BYTES = 300 * 1024 * 1024; // au-delà, le navigateur risque de refuser le stockage
 const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3];
 const zoom = () => ZOOM_STEPS[app.zoomIndex];
@@ -325,6 +329,24 @@ function toast(message, ms = 3200) {
 function formatMo(bytes) {
   const mo = bytes / 1048576;
   return `${mo >= 10 ? Math.round(mo) : mo.toFixed(1).replace('.', ',').replace(',0', '')} Mo`;
+}
+
+// Ordre de grandeur lisible, décimale française : octets, Ko, Mo, Go.
+// Une décimale sous 10, entier au-delà : pas de fausse précision.
+function formatBytes(bytes) {
+  const value = Math.max(0, Number(bytes) || 0);
+  if (value < 1024) return plural(Math.round(value), 'octet');
+  const units = ['Ko', 'Mo', 'Go', 'To'];
+  let size = value / 1024;
+  let unit = 0;
+  while (size >= 1024 && unit < units.length - 1) {
+    size /= 1024;
+    unit += 1;
+  }
+  const text = size >= 10
+    ? String(Math.round(size))
+    : size.toFixed(1).replace('.', ',').replace(',0', '');
+  return `${text} ${units[unit]}`;
 }
 const plural = (n, word) => `${n} ${word}${n > 1 ? 's' : ''}`;
 
@@ -982,6 +1004,102 @@ async function cleanupOrphans() {
   } catch (err) { console.warn('Nettoyage des orphelins impossible :', err); }
 }
 
+/* ============================================================
+   Espace utilisé sur l'appareil (v1.4.3)
+   Ordre de grandeur honnête, 100 % local :
+   - documents : somme des tailles réelles stockées (fichier source,
+     pages de lecture dérivées, images/assets), lues via Blob.size
+     et la longueur UTF-8 des textes, sans charger les fichiers ;
+   - total : navigator.storage.estimate() quand le navigateur le
+     fournit (application + caches + documents, pour cette origine) ;
+   - sans cette API : on affiche la part documents seule et on le dit.
+   Le résultat par document est mis en cache mémoire : le curseur
+   IndexedDB ne repasse que si la bibliothèque change.
+   ============================================================ */
+
+function dbCursorEach(storeName, onValue) {
+  return openDb().then((db) => new Promise((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readonly');
+    const req = tx.objectStore(storeName).openCursor();
+    req.onsuccess = () => {
+      const cursor = req.result;
+      if (!cursor) return;
+      try { onValue(cursor.value); } catch (err) { reject(err); return; }
+      cursor.continue();
+    };
+    req.onerror = () => reject(req.error);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+  }));
+}
+
+const utf8Bytes = (text) => (text ? new Blob([text]).size : 0);
+
+async function documentStoredSizes(docs) {
+  const key = docs.map((d) => `${d.id}:${d.numPages}:${d.blob ? d.blob.size : 0}`).join('|');
+  if (app.storageSizes && app.storageSizesKey === key) return app.storageSizes;
+  const sizes = new Map();
+  for (const doc of docs) {
+    // Images : pas de blob source, les assets comptent ci-dessous.
+    // Autres formats : le fichier source est conservé tel quel.
+    const source = doc.blob && typeof doc.blob.size === 'number'
+      ? doc.blob.size
+      : (docFormat(doc) === 'images' ? 0 : (Number(doc.size) || 0));
+    sizes.set(doc.id, source);
+  }
+  const add = (docId, bytes) => {
+    if (sizes.has(docId) && bytes > 0) sizes.set(docId, sizes.get(docId) + bytes);
+  };
+  await Promise.all([
+    dbCursorEach('derivedPages', (page) => {
+      add(page.docId, utf8Bytes(page.html) + utf8Bytes(page.text));
+    }).catch(() => {}),
+    dbCursorEach('derivedAssets', (asset) => {
+      add(asset.docId, asset.blob && typeof asset.blob.size === 'number'
+        ? asset.blob.size : 0);
+    }).catch(() => {}),
+  ]);
+  app.storageSizes = sizes;
+  app.storageSizesKey = key;
+  return sizes;
+}
+
+async function refreshStorageUsage(documentsBytes = app.documentsBytes) {
+  const totalEl = $('storage-usage-total');
+  const detailEl = $('storage-usage-detail');
+  if (!totalEl || !detailEl || documentsBytes === null) return;
+  const token = ++app.storageToken;
+  let usage = null;
+  if (navigator.storage && typeof navigator.storage.estimate === 'function') {
+    try {
+      const estimate = await Promise.race([
+        navigator.storage.estimate(),
+        new Promise((resolve) => { setTimeout(() => resolve(null), 1500); }),
+      ]);
+      if (estimate && Number.isFinite(estimate.usage)) usage = estimate.usage;
+    } catch { usage = null; }
+  }
+  if (token !== app.storageToken) return; // un calcul plus récent a gagné
+  const documentsText = `Documents : environ ${formatBytes(documentsBytes)}`;
+  if (usage === null) {
+    totalEl.textContent = 'Espace utilisé sur cet appareil : '
+      + `environ ${formatBytes(documentsBytes)} pour tes documents`;
+    detailEl.textContent = `${documentsText} · Application et caches : `
+      + 'non mesurables dans ce navigateur (quelques mégaoctets en général).';
+    return;
+  }
+  // L'estimation du navigateur peut être inférieure à la somme des
+  // fichiers (compression, arrondis) : ne jamais afficher un reste
+  // négatif ni un total inférieur aux documents connus.
+  const total = Math.max(usage, documentsBytes);
+  totalEl.textContent = 'Espace utilisé sur cet appareil : '
+    + `environ ${formatBytes(total)}`;
+  detailEl.textContent = usage > documentsBytes
+    ? `${documentsText} · Application et caches : environ ${formatBytes(usage - documentsBytes)}`
+    : `${documentsText} · Application et caches inclus dans l'estimation du navigateur.`;
+}
+
 async function renderLibrary() {
   await cleanupOrphans();
   const [docs, allStates, allBookmarks] = await Promise.all([
@@ -995,6 +1113,10 @@ async function renderLibrary() {
 
   docs.sort((a, b) => (b.lastOpenedAt || b.addedAt) - (a.lastOpenedAt || a.addedAt));
   updateBackupCard(allStates.length > 0 || allBookmarks.length > 0);
+  const storedSizes = await documentStoredSizes(docs).catch(() => new Map());
+  app.documentsBytes = docs.reduce(
+    (sum, doc) => sum + (storedSizes.get(doc.id) || 0), 0);
+  refreshStorageUsage(app.documentsBytes).catch(() => {});
 
   const list = $('library-list');
   list.innerHTML = '';
@@ -1020,7 +1142,8 @@ async function renderLibrary() {
       </div>
       <p class="doc-meta"><span class="format-badge">${FORMAT_LABELS[docFormat(doc)] || 'Document'}</span>
         ${read} page${read > 1 ? 's' : ''} lue${read > 1 ? 's' : ''}
-        sur ${doc.numPages} · ${percent}&nbsp;%${reread ? ` · ${reread} à relire` : ''}</p>
+        sur ${doc.numPages} · ${percent}&nbsp;%${reread ? ` · ${reread} à relire` : ''}
+        · environ ${formatBytes(storedSizes.get(doc.id) || 0)}</p>
       <div class="progress-track" role="progressbar" aria-valuenow="${percent}"
            aria-valuemin="0" aria-valuemax="100"
            aria-label="Progression de ${escapeHtml(doc.title)} : ${percent} %">
@@ -1043,7 +1166,7 @@ async function renderLibrary() {
     card.querySelector('[data-action="rename"]').addEventListener('click', () =>
       renameDocument(doc));
     card.querySelector('[data-action="delete"]').addEventListener('click', () =>
-      deleteDocument(doc));
+      deleteDocument(doc, storedSizes.get(doc.id)));
 
     list.appendChild(card);
   }
@@ -1280,9 +1403,10 @@ function renameDocument(doc) {
   };
 }
 
-function deleteDocument(doc) {
+function deleteDocument(doc, storedBytes) {
   const dialog = $('dialog-delete');
-  $('delete-text').textContent = `« ${doc.title} » (${plural(doc.numPages, 'page')})`;
+  $('delete-text').textContent = `« ${doc.title} » (${plural(doc.numPages, 'page')}`
+    + `${Number.isFinite(storedBytes) ? ` · environ ${formatBytes(storedBytes)}` : ''})`;
   dialog.returnValue = '';
   dialog.showModal();
   dialog.onclose = async () => {
@@ -1337,6 +1461,7 @@ function restartDocument(doc, onDone) {
       clearSearchHighlight();
       updateReaderUi();
     }
+    refreshStorageUsage().catch(() => {});
     toast('Document recommencé : toutes les pages sont à lire. Bonne relecture !', 4500);
     if (onDone) await onDone();
   };
