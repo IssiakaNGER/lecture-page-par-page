@@ -48,6 +48,20 @@ la marques comme **lue**, et l'application te ramène toujours à la
 - **Hors ligne complet** après la première visite, **aucun compte**,
   aucune publicité, aucun suivi.
 
+## Recherche arabe robuste v1.3.1
+
+- **Versets arabes retrouvés dans les livres traduits** : suites
+  arabes en ordre visuel remises en ordre logique, ligature ﷽
+  développée, formes de présentation et lam-alef décomposées,
+  harakat et marques coraniques ignorés, variantes unifiées
+  (ٱ أ إ آ، ة/ه، ى/ي, ؤ, ئ), contrôles directionnels écartés,
+  lettres éclatées en fragments recollées. Chercher « بسم » sans
+  voyelles retrouve « بِسْمِ » et la Basmala en ligature, avec
+  surlignage sur la page.
+- **Message honnête** quand l'arabe d'un document n'est pas du
+  texte extractible (image ou glyphes spéciaux), au lieu d'un
+  simple « aucun résultat ».
+
 ## Identité visuelle et modes nuit/sépia v1.3.0
 
 - **Nouveau logo** : livre ouvert ivoire et chevron doré d'avancement

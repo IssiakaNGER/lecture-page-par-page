@@ -1,4 +1,4 @@
-// Lecture page par page — v1.3.0 publique, 100 % locale.
+// Lecture page par page — v1.3.1 publique, 100 % locale.
 // Les PDF et la progression vivent dans IndexedDB, sur l'appareil.
 // Aucune donnée n'est envoyée sur le réseau.
 
@@ -227,7 +227,7 @@ const app = {
    4. sw.js       : CACHE_VERSION (incrémenter) + commentaire
    5. README.md   : section de la nouvelle version
    6. manifest.webmanifest : champ "version" s'il est présent */
-const APP_VERSION = 'v1.3.0';
+const APP_VERSION = 'v1.3.1';
 const MAX_PDF_BYTES = 300 * 1024 * 1024; // au-delà, le navigateur risque de refuser le stockage
 const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3];
 const zoom = () => ZOOM_STEPS[app.zoomIndex];
@@ -1119,11 +1119,23 @@ function openOutlineList() {
 // Normalisation insensible à la casse et aux accents, avec une
 // correspondance vers les positions du texte original pour les
 // extraits. Arabe : suppression des diacritiques (harakat, marques
-// coraniques, tatweel) et unification des variantes de lettres
-// (إ أ آ ٱ → ا, ى → ي, ة → ه, ؤ → و, ئ → ي).
+// coraniques, tatweel, contrôles directionnels) et unification des
+// variantes de lettres (إ أ آ ٱ → ا, ى → ي, ة → ه, ؤ → و, ئ → ي,
+// hamza isolée ignorée). Les formes de présentation (U+FB50–FDFF,
+// U+FE70–FEFF, dont les lam-alef) se décomposent en NFKD ; les
+// ligatures religieuses sans décomposition Unicode (﷽ surtout,
+// fréquent dans les versets cités) sont développées à la main.
 const ARABIC_VARIANTS = {
-  'إ': 'ا', 'أ': 'ا', 'آ': 'ا', 'ٱ': 'ا', 'ى': 'ي',
-  'ة': 'ه', 'ؤ': 'و', 'ئ': 'ي',
+  'إ': 'ا', 'أ': 'ا', 'آ': 'ا', 'ٱ': 'ا', 'ٲ': 'ا', 'ٳ': 'ا',
+  'ٵ': 'ا', 'ى': 'ي', 'ی': 'ي', 'ې': 'ي', 'ة': 'ه', 'ھ': 'ه',
+  'ؤ': 'و', 'ئ': 'ي', 'ک': 'ك', 'ء': '',
+};
+const ARABIC_LIGATURES = {
+  '﷽': 'بسم الله الرحمن الرحيم',
+  'ﷲ': 'الله',
+  'ﷺ': 'صلى الله عليه وسلم',
+  'ﷻ': 'جل جلاله',
+  'ﷴ': 'محمد',
 };
 
 function normalizeForSearch(text) {
@@ -1148,6 +1160,25 @@ function normalizeForSearch(text) {
       if (isArabic(next)) continue;
     }
     const code = char.codePointAt(0);
+    // Contrôles directionnels et marques invisibles (RLM/LRM,
+    // embeddings, BOM, trait d'union conditionnel) : certains PDF
+    // les insèrent dans les mots arabes, ils casseraient la
+    // correspondance sans rien apporter.
+    if ((code >= 0x200B && code <= 0x200F)
+        || (code >= 0x202A && code <= 0x202E)
+        || (code >= 0x2066 && code <= 0x2069)
+        || code === 0xFEFF || code === 0x00AD) continue;
+    if (ARABIC_LIGATURES[char]) {
+      // Expansion d'un seul glyphe en plusieurs mots : chaque
+      // caractère normalisé pointe sur le glyphe d'origine, pour
+      // que l'extrait et le surlignage couvrent la ligature.
+      for (const piece of ARABIC_LIGATURES[char]) {
+        if (piece === ' ') continue; // espaces ignorés entre mots arabes
+        normalized += ARABIC_VARIANTS[piece] ?? piece;
+        map.push(start);
+      }
+      continue;
+    }
     if (code < 128) { // chemin rapide ASCII, le cas le plus fréquent
       if (code === 32 || (code >= 9 && code <= 13)) {
         if (normalized && !normalized.endsWith(' ')) {
@@ -1161,8 +1192,10 @@ function normalizeForSearch(text) {
       continue;
     }
     if (char === 'ـ' // tatweel
+        || (code >= 0x0610 && code <= 0x061A) // marques coraniques
         || (code >= 0x064B && code <= 0x065F) // harakat
-        || code === 0x0670
+        || code === 0x0670 // alef suscrit
+        || code === 0x0674
         || (code >= 0x06D6 && code <= 0x06DC)
         || (code >= 0x06DF && code <= 0x06E4)
         || (code >= 0x06E7 && code <= 0x06E8)
@@ -1174,9 +1207,11 @@ function normalizeForSearch(text) {
       }
       continue;
     }
-    if (ARABIC_VARIANTS[char]) {
-      normalized += ARABIC_VARIANTS[char];
-      map.push(start);
+    if (char in ARABIC_VARIANTS) {
+      if (ARABIC_VARIANTS[char]) {
+        normalized += ARABIC_VARIANTS[char];
+        map.push(start);
+      }
       continue;
     }
     const decomposed = char.normalize('NFKD').replace(/\p{M}/gu, '');
@@ -1184,6 +1219,7 @@ function normalizeForSearch(text) {
       // Certaines formes de présentation arabes se décomposent avec
       // un espace parasite (ex. shadda) : l'ignorer entre lettres arabes.
       if (/\s/u.test(piece) && isArabic(normalized.slice(-1))) continue;
+      if (piece in ARABIC_VARIANTS && !ARABIC_VARIANTS[piece]) continue;
       const mapped = (ARABIC_VARIANTS[piece] || piece).toLowerCase();
       for (const out of mapped) {
         normalized += out;
@@ -1196,6 +1232,74 @@ function normalizeForSearch(text) {
     map.pop();
   }
   return { text: normalized, map };
+}
+
+const ARABIC_CHAR_RE = /[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
+const hasArabic = (text) => ARABIC_CHAR_RE.test(text || '');
+
+// Dans une ligne majoritairement latine (verset arabe cité dans un
+// texte anglais, le cas d'un Tafsir traduit), les fragments arabes
+// triés de gauche à droite sont en ordre VISUEL : le premier mot
+// arabe est le plus à droite. On inverse chaque suite contiguë de
+// fragments arabes (espaces intercalés admis) pour retrouver
+// l'ordre logique. Sans cela, « بسم » extrait en glyphes séparés
+// devient « مسب » et la recherche ne trouve rien.
+function reorderArabicRuns(sortedItems) {
+  const isArabicItem = (item) => {
+    if (item.dir === 'rtl') return true;
+    const str = item.str || '';
+    const arabic = (str.match(/[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]/g) || []).length;
+    const visible = str.replace(/\s/g, '').length;
+    return arabic > 0 && arabic >= visible * 0.5;
+  };
+  const isSpaceItem = (item) => !/\S/.test(item.str || '');
+  const out = [];
+  let i = 0;
+  while (i < sortedItems.length) {
+    if (!isArabicItem(sortedItems[i])) {
+      out.push(sortedItems[i]);
+      i += 1;
+      continue;
+    }
+    let j = i;
+    let lastArabic = i;
+    while (j < sortedItems.length
+        && (isArabicItem(sortedItems[j]) || isSpaceItem(sortedItems[j]))) {
+      if (isArabicItem(sortedItems[j])) lastArabic = j;
+      j += 1;
+    }
+    out.push(...sortedItems.slice(i, lastArabic + 1).reverse());
+    i = lastArabic + 1;
+  }
+  return out;
+}
+
+// Positions des occurrences du terme normalisé dans un texte
+// normalisé. Repli arabe : certains PDF livrent l'arabe en ordre
+// visuel inversé jusque dans un même fragment (« مسب » pour
+// « بسم ») ; si la forme directe ne donne rien sur la page et que
+// la requête contient de l'arabe, on cherche la requête inversée.
+// Jamais pour le latin, et jamais en plus des résultats directs
+// de la même page : pas d'occurrences inventées.
+function findOccurrences(normalizedText, needle) {
+  const scan = (term) => {
+    const positions = [];
+    let from = 0;
+    while (true) {
+      const at = normalizedText.indexOf(term, from);
+      if (at < 0) break;
+      positions.push(at);
+      from = at + Math.max(1, term.length);
+    }
+    return positions;
+  };
+  const direct = scan(needle);
+  if (direct.length || !hasArabic(needle) || needle.length < 2) {
+    return { positions: direct, reversed: false };
+  }
+  const reversedNeedle = [...needle].reverse().join('');
+  if (reversedNeedle === needle) return { positions: [], reversed: false };
+  return { positions: scan(reversedNeedle), reversed: true };
 }
 
 function extractPageText(textContent) {
@@ -1228,9 +1332,11 @@ function extractPageText(textContent) {
       sum + (item.str.match(/[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]/g) || []).length, 0);
     const totalChars = line.items.reduce((sum, item) => sum + item.str.length, 0);
     const rtl = arabicChars > totalChars * 0.35;
-    const sorted = [...line.items].sort((a, b) => rtl
+    let sorted = [...line.items].sort((a, b) => rtl
       ? (b.transform[4] || 0) - (a.transform[4] || 0)
       : (a.transform[4] || 0) - (b.transform[4] || 0));
+    // Ligne latine : les suites arabes y sont en ordre visuel.
+    if (!rtl) sorted = reorderArabicRuns(sorted);
     let text = '';
     let previous = null;
     for (const item of sorted) {
@@ -1311,9 +1417,11 @@ function buildPageGeometry(textContent) {
         sum + (item.str.match(/[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]/g) || []).length, 0);
       const totalChars = line.items.reduce((sum, item) => sum + item.str.length, 0);
       const rtl = arabicChars > totalChars * 0.35;
-      const sorted = [...line.items].sort((a, b) => rtl
+      let sorted = [...line.items].sort((a, b) => rtl
         ? (b.transform[4] || 0) - (a.transform[4] || 0)
         : (a.transform[4] || 0) - (b.transform[4] || 0));
+      // Ligne latine : les suites arabes y sont en ordre visuel.
+      if (!rtl) sorted = reorderArabicRuns(sorted);
       const lineTokens = [];
       let previous = null;
       for (const item of sorted) {
@@ -1431,11 +1539,8 @@ async function computeHighlightRects(page, query, cssScale) {
   const normalized = normalizeForSearch(geometry.text);
   const viewport = page.getViewport({ scale: cssScale });
   const occurrences = [];
-  let from = 0;
-  while (true) {
-    const at = normalized.text.indexOf(needle, from);
-    if (at < 0) break;
-    from = at + Math.max(1, needle.length);
+  const found = findOccurrences(normalized.text, needle);
+  for (const at of found.positions) {
     const start = normalized.map[at] ?? 0;
     let end = (normalized.map[at + needle.length - 1] ?? start) + 1;
     // Inclure les diacritiques finaux du dernier caractère
@@ -1605,6 +1710,8 @@ function ensureSearchIndex() {
     pages: new Map(),
     indexed: 0,
     totalChars: 0,
+    arabicChars: 0,
+    puaChars: 0,
     complete: false,
     cancelled: false,
     promise: null,
@@ -1630,6 +1737,13 @@ function ensureSearchIndex() {
             original: text, normalized: normalized.text, map: normalized.map,
           });
           index.totalChars += text.replace(/\s/g, '').length;
+          index.arabicChars +=
+            (text.match(/[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]/g) || []).length;
+          // Glyphes sans correspondance Unicode : zone à usage privé,
+          // NUL ou caractère de remplacement (police arabe sans table
+          // ToUnicode exploitable pour ces glyphes).
+          index.puaChars +=
+            (text.match(/[\uE000-\uF8FF\u0000\uFFFD]/g) || []).length;
           if (page.cleanup) page.cleanup();
         } catch (err) {
           if (index.cancelled || token !== searchToken) return;
@@ -1659,21 +1773,15 @@ function searchInIndex(index, query) {
   if (!needle) return [];
   const results = [];
   for (const [page, entry] of [...index.pages.entries()].sort((a, b) => a[0] - b[0])) {
-    let count = 0;
-    let firstAt = -1;
-    let from = 0;
-    while (true) {
-      const at = entry.normalized.indexOf(needle, from);
-      if (at < 0) break;
-      if (firstAt < 0) firstAt = at;
-      count += 1;
-      from = at + Math.max(1, needle.length);
-    }
+    const found = findOccurrences(entry.normalized, needle);
+    const count = found.positions.length;
     if (!count) continue;
+    const firstAt = found.positions[0];
     const start = entry.map[firstAt] ?? 0;
     const end = (entry.map[firstAt + needle.length - 1] ?? start) + 1;
     const contextStart = Math.max(0, start - 70);
     const contextEnd = Math.min(entry.original.length, end + 90);
+    const rawMatch = entry.original.slice(start, end);
     results.push({
       title: `Page ${page}`,
       meta: `${count} occurrence${count > 1 ? 's' : ''}`,
@@ -1681,7 +1789,9 @@ function searchInIndex(index, query) {
       count,
       excerpt: {
         before: (contextStart > 0 ? '…' : '') + entry.original.slice(contextStart, start),
-        match: entry.original.slice(start, end),
+        // Arabe extrait en ordre visuel : remettre le mot en ordre
+        // logique dans l'extrait pour qu'il se lise normalement.
+        match: found.reversed ? [...rawMatch].reverse().join('') : rawMatch,
         after: entry.original.slice(end, contextEnd)
           + (contextEnd < entry.original.length ? '…' : ''),
       },
@@ -1733,9 +1843,33 @@ async function runSearch(query) {
       ? `${total} occurrence${total > 1 ? 's' : ''} sur ${results.length} page${results.length > 1 ? 's' : ''} pour « ${clean} ».`
       : `Aucun résultat pour « ${clean} » dans ce document.`;
   }
+  let emptyMessage =
+    `Aucune page ne contient « ${clean} ». Essaie un mot plus court ou sans accent.`;
+  if (!results.length && hasArabic(clean)) {
+    if (index.complete && index.arabicChars === 0 && index.puaChars > 10) {
+      emptyMessage = 'Aucun texte arabe extractible dans ce document : '
+        + 'son arabe semble composé de glyphes spéciaux sans '
+        + 'correspondance Unicode, donc non recherchables. Les signets '
+        + 'et les pages « à relire » restent disponibles.';
+    } else if (index.complete && index.puaChars > 10) {
+      emptyMessage = `Aucune page ne contient « ${clean} », et une `
+        + 'partie de l\'arabe de ce document semble composée de glyphes '
+        + 'sans correspondance Unicode, donc non recherchables. Les '
+        + 'signets et les pages « à relire » restent disponibles.';
+    } else if (index.complete && index.arabicChars === 0) {
+      emptyMessage = 'Ce document ne contient pas de texte arabe '
+        + 'extractible : son arabe est peut-être en image. La '
+        + 'recherche couvre le reste du texte ; les signets et les '
+        + 'pages « à relire » restent disponibles.';
+    } else {
+      emptyMessage = `Aucune page ne contient « ${clean} ». `
+        + 'Les voyelles (harakat) sont déjà ignorées : essaie un mot '
+        + 'plus court, ou une autre forme du mot.';
+    }
+  }
   renderReferenceItems(
     results.slice(0, 200).map((r) => ({ ...r, highlightQuery: clean })),
-    `Aucune page ne contient « ${clean} ». Essaie un mot plus court ou sans accent.`);
+    emptyMessage);
   if (results.length > 200) {
     $('reference-status').textContent += ' 200 premières pages affichées.';
   }

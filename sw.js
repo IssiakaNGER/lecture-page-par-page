@@ -4,7 +4,7 @@
 // cache à la première utilisation.
 // Pour publier une mise à jour : augmenter CACHE_VERSION ci-dessous.
 
-const CACHE_VERSION = 'lppp-v10'; // v1.3.0 identité visuelle, modes nuit et sépia
+const CACHE_VERSION = 'lppp-v11'; // v1.3.1 recherche arabe robuste
 
 const PRECACHE = [
   './',

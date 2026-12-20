@@ -213,6 +213,93 @@ const idbDocs=(page)=>page.evaluate(()=>new Promise((res,rej)=>{
 }
 
 
+// ===== Contexte 5 : recherche arabe robuste (v1.3.1) =====
+// Cas réel : « بسم » sans résultat dans un Tafsir traduit dont les
+// versets arabes sont cités dans des lignes anglaises.
+{
+  const ctx=await browser.createBrowserContext(); const {page,errors}=await newPage(ctx);
+  await page.goto(BASE,{waitUntil:'networkidle0'});
+  const input=await page.$('#file-input');
+  await input.uploadFile('tests/fixtures/arabe.pdf');
+  await page.waitForFunction(()=>document.querySelectorAll('.doc-card').length===1);
+  await page.$$eval('.doc-card [data-action="resume"]',els=>els[0].click()); await sleep(1500);
+  const search=async(q)=>{
+    await page.evaluate(()=>{const d=document.querySelector('#dialog-reference');
+      if(d.open)d.close();});
+    await sleep(200);
+    await page.$eval('#btn-search',e=>e.click()); await sleep(400);
+    await page.$eval('#search-input',e=>{e.value='';});
+    await page.type('#search-input',q);
+    await page.$$eval('#search-form button',els=>els[0].click());
+    await page.waitForFunction(()=>/occurrence|Aucun résultat/.test(
+      document.querySelector('#reference-status').textContent),{timeout:20000});
+    await sleep(300);
+    return page.evaluate(()=>({
+      status:document.querySelector('#reference-status').textContent,
+      items:[...document.querySelectorAll('.reference-item')].map(e=>e.textContent),
+      empty:document.querySelector('.reference-empty')?.textContent||'',
+    }));
+  };
+  // بسم : vocalisé, présentation, ligature ﷽, glyphes séparés,
+  // ordre visuel inversé, tatweel + lettres espacées = 6 pages.
+  let r=await search('بسم');
+  check('arabe بسم trouvé sur les 6 pages', /sur 6 pages/.test(r.status), r.status);
+  check('arabe بسم occurrences (tatweel+espacé page 6)',
+    r.items.length===6, JSON.stringify(r.items).slice(0,200));
+  // surlignage sur la page des glyphes séparés (page 4)
+  await page.$$eval('.reference-item',els=>{
+    const it=els.find(e=>e.textContent.includes('Page 4')); it.click();});
+  await sleep(1500);
+  let hl=await page.$$eval('.search-highlight',els=>els.map(e=>({
+    left:parseFloat(e.style.left),width:parseFloat(e.style.width)})));
+  check('surlignage arabe glyphes séparés', hl.length>=1&&hl[0].width>10,
+    JSON.stringify(hl));
+  // surlignage de la ligature ﷽ (page 3)
+  r=await search('الرحيم');
+  check('ligature ﷽ développée (الرحيم page 3)',
+    r.items.some(t=>t.includes('Page 3')), JSON.stringify(r.items).slice(0,200));
+  await page.$$eval('.reference-item',els=>els[0].click()); await sleep(1500);
+  hl=await page.$$eval('.search-highlight',els=>els.length);
+  check('surlignage sur la ligature', hl>=1, String(hl));
+  // variantes : ة cherchée en ه, ى cherchée en ي
+  r=await search('مدرسه');
+  check('variante ة/ه', r.items.some(t=>t.includes('Page 6')), r.status);
+  r=await search('علي');
+  check('variante ى/ي', r.items.some(t=>t.includes('Page 6')), r.status);
+  // latin inchangé : Deaf une fois par page, pas d'explosion
+  r=await search('Deaf');
+  check('latin Deaf toujours 6 occurrences / 6 pages',
+    /^6 occurrences sur 6 pages/.test(r.status), r.status);
+  // aucun résultat arabe : conseil adapté, pas « sans accent »
+  r=await search('قمر');
+  check('message aucun résultat adapté à l\'arabe',
+    r.empty.includes('harakat')&&!r.empty.includes('sans accent'), r.empty);
+  check('contexte5 zéro erreur console', errors.length===0, errors.join('|'));
+  await ctx.close();
+}
+
+// ===== Contexte 6 : arabe en glyphes PUA non extractible (v1.3.1) =====
+{
+  const ctx=await browser.createBrowserContext(); const {page,errors}=await newPage(ctx);
+  await page.goto(BASE,{waitUntil:'networkidle0'});
+  const input=await page.$('#file-input');
+  await input.uploadFile('tests/fixtures/pua.pdf');
+  await page.waitForFunction(()=>document.querySelectorAll('.doc-card').length===1);
+  await page.$$eval('.doc-card [data-action="resume"]',els=>els[0].click()); await sleep(1500);
+  await page.click('#btn-search'); await sleep(400);
+  await page.type('#search-input','بسم');
+  await page.$$eval('#search-form button',els=>els[0].click());
+  await page.waitForFunction(()=>/Aucun résultat/.test(
+    document.querySelector('#reference-status').textContent),{timeout:20000});
+  await sleep(300);
+  const empty=await page.$eval('.reference-empty',e=>e.textContent).catch(()=>'');
+  check('message honnête glyphes non extractibles',
+    empty.includes('aucun texte arabe extractible')||empty.includes('Aucun texte arabe extractible'),
+    empty);
+  check('contexte6 zéro erreur console', errors.length===0, errors.join('|'));
+  await ctx.close();
+}
+
 console.log(`\n[ciblés] ${pass} réussis, ${fail} échecs`);
 if(failures.length)console.log('Échecs:',failures.join(' ; '));
 await browser.close(); server.close(); process.exit(fail?1:0);
