@@ -43,6 +43,13 @@ la marques comme **lue**, et l'application te ramène toujours à la
 - **Hors ligne complet** après la première visite, **aucun compte**,
   aucune publicité, aucun suivi.
 
+## Correction v1.2.1
+
+- **Résultats de recherche lisibles** : les cartes contenant de longs
+  extraits grandissent désormais avec leur contenu au lieu de se
+  chevaucher dans la boîte de dialogue ; la liste défile proprement et
+  le bouton « Fermer » reste accessible.
+
 ## Nouveautés v1.2.0
 
 - **Signets nommés** : un signet par page, liste de saut direct,

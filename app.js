@@ -1,4 +1,4 @@
-// Lecture page par page — v1.2.0 publique, 100 % locale.
+// Lecture page par page — v1.2.1 publique, 100 % locale.
 // Les PDF et la progression vivent dans IndexedDB, sur l'appareil.
 // Aucune donnée n'est envoyée sur le réseau.
 
@@ -217,7 +217,7 @@ const app = {
   fsHideTimer: null,
 };
 
-const APP_VERSION = 'v1.2.0';
+const APP_VERSION = 'v1.2.1';
 const MAX_PDF_BYTES = 300 * 1024 * 1024; // au-delà, le navigateur risque de refuser le stockage
 const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3];
 const zoom = () => ZOOM_STEPS[app.zoomIndex];

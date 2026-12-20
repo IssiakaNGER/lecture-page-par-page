@@ -356,7 +356,7 @@ dialog input[type="number"] {
 .update-toast .btn { min-height: 44px; padding: 10px 18px; }
 .update-toast .update-dismiss { color: #fff; padding: 10px 12px; }
 
-/* ---------- Documents de référence v1.2.0 ---------- */
+/* ---------- Documents de référence v1.2 ---------- */
 .reference-row { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px; }
 .reference-row .chip[aria-pressed="true"] { background:var(--gold); border-color:var(--gold); color:#241a02; font-weight:700; }
 .bookmark-indicator { background:#f7ead0; color:#6b4e08; border:1px solid #e6cf9b; padding:8px 12px; border-radius:999px; font-size:.9rem; font-weight:600; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -371,8 +371,8 @@ dialog input[type="number"] {
 .search-row input { flex:1; min-width:0; font:inherit; padding:13px 14px; min-height:50px; border:1.5px solid var(--border); border-radius:999px; }
 .search-row input:focus { outline:2px solid var(--green); border-color:var(--green); }
 .search-progress-row { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
-.reference-list { overflow:auto; display:grid; gap:8px; margin:8px 0 14px; padding-right:2px; }
-.reference-item { font:inherit; text-align:left; width:100%; border:1px solid var(--border); background:#fff; border-radius:14px; padding:12px 14px; cursor:pointer; min-height:52px; touch-action:manipulation; }
+.reference-list { overflow:auto; display:grid; grid-auto-rows:max-content; align-content:start; min-height:0; gap:8px; margin:8px 0 14px; padding-right:2px; }
+.reference-item { font:inherit; text-align:left; width:100%; height:auto; border:1px solid var(--border); background:#fff; border-radius:14px; padding:12px 14px; cursor:pointer; min-height:52px; touch-action:manipulation; }
 .reference-item:active { background:var(--green-soft); }
 .reference-item strong { color:var(--green); }
 .reference-item .ref-meta { color:var(--muted); font-size:.88rem; }
