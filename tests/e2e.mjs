@@ -139,7 +139,7 @@ const layout = await page.evaluate(()=>{
 console.log('desktop biblio:', JSON.stringify(layout));
 check('desktop pas de débordement horizontal', layout.scrollW<=layout.innerW+1);
 if (process.env.EXPECT_DESKTOP) {
-  check('desktop largeur contenue <=1100', layout.viewW<=1100, String(layout.viewW));
+  check('desktop largeur contenue <=1160', layout.viewW<=1160, String(layout.viewW));
   check('desktop centrée', layout.viewX>80, String(layout.viewX));
   check('desktop carte proportionnée <=520', layout.cardW>0 && layout.cardW<=520, String(layout.cardW));
 }
@@ -155,7 +155,7 @@ const rlayout = await page.evaluate(()=>{
 });
 console.log('desktop lecteur:', JSON.stringify(rlayout));
 check('desktop lecteur pas de débordement', rlayout.scrollW<=rlayout.innerW+1);
-if (process.env.EXPECT_DESKTOP) check('desktop lecteur contenu <=860', rlayout.viewW<=860, String(rlayout.viewW));
+if (process.env.EXPECT_DESKTOP) check('v1.4.7 desktop lecteur pleine largeur utile (1100-1280, page >=1000)', rlayout.viewW>=1100&&rlayout.viewW<=1280&&rlayout.canvasW>=1000, JSON.stringify(rlayout));
 await shot('desktop-lecteur');
 
 // tablette 1024x768 + mobile 360 police 125%

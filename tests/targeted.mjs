@@ -1239,6 +1239,112 @@ const idbDocs=(page)=>page.evaluate(()=>new Promise((res,rej)=>{
 }
 
 
+
+// ===== Contexte 15 : lecteur ordinateur pleine largeur v1.4.7 =====
+// Retour réel (photos PC Chrome/Firefox) : hors plein écran, la
+// colonne de 780 px laissait l'écran à moitié vide. Vérifie la
+// géométrie ordinateur, les thèmes, les dialogues, la
+// bibliothèque/carte, la mesure texte et le mobile inchangé.
+{
+  const ctx=await browser.createBrowserContext(); const {page,errors}=await newPage(ctx);
+  await page.setViewport({width:1440,height:900});
+  await page.goto(BASE,{waitUntil:'networkidle0'});
+  const input=await page.$('#file-input');
+  await input.uploadFile('tests/fixtures/livre-a.pdf','tests/fixtures/livre.txt');
+  await page.waitForFunction(()=>document.querySelectorAll('.doc-card').length===2);
+  const lib=await page.evaluate(()=>{const v=document.querySelector('#view-library').getBoundingClientRect();
+    return {w:Math.round(v.width),overflow:document.documentElement.scrollWidth-innerWidth};});
+  check('v1.4.7 bibliothèque ordinateur élargie sans débordement',
+    lib.w>=1000&&lib.w<=1160&&lib.overflow<=0,JSON.stringify(lib));
+  const openBadge=async badge=>{await page.evaluate(b=>{
+      const card=[...document.querySelectorAll('.doc-card')]
+        .find(e=>e.querySelector('.format-badge')?.textContent===b);
+      card.querySelector('[data-action="resume"]').click();},badge);
+    await page.waitForFunction(()=>!document.querySelector('#view-reader').hidden);
+    await sleep(900);};
+  const geo=()=>page.evaluate(()=>{
+    const r=s=>{const e=document.querySelector(s);if(!e||e.hidden)return null;
+      const b=e.getBoundingClientRect();
+      return {w:Math.round(b.width),h:Math.round(b.height),y:Math.round(b.y)};};
+    const targets=[...document.querySelectorAll('#view-reader button, #view-reader input')]
+      .map(e=>e.getBoundingClientRect()).filter(b=>b.width>0&&b.height>0);
+    const stage=r('.reader-stage');
+    return {inner:[innerWidth,innerHeight],view:r('#view-reader'),
+      tools:r('.reader-tools'),stage,scroll:r('#page-scroll'),
+      canvas:r('#page-canvas'),article:r('#derived-page'),
+      controls:r('.reader-controls'),
+      overflow:document.documentElement.scrollWidth-innerWidth,
+      minTarget:Math.min(...targets.map(b=>Math.round(b.height))),
+      share:Math.round(stage.w*stage.h/(innerWidth*innerHeight)*1000)/10,
+      labels:[...document.querySelectorAll('.options-label')]
+        .map(e=>Math.round(e.getBoundingClientRect().width))};
+  });
+  await openBadge('PDF');
+  for(const [w,h,minView,minPage] of [[1280,800,1180,440],[1440,900,1180,540],
+      [1920,1080,1180,720],[1024,768,940,410]]){
+    await page.setViewport({width:w,height:h}); await sleep(500);
+    const m=await geo(); console.log(`desktop v1.4.7 ${w}x${h}:`,JSON.stringify(m));
+    check(`v1.4.7 PDF ${w}x${h} pleine largeur, page haute, libellés, cibles`,
+      m.view.w>=minView&&m.view.w<=1280&&m.scroll.h>=minPage
+      &&m.tools.h<=125&&m.controls.h<=160&&m.overflow<=0
+      &&m.minTarget>=40&&m.labels.every(x=>x>0),JSON.stringify(m));
+  }
+  await page.setViewport({width:1440,height:900}); await sleep(400);
+  for(const theme of ['light','sepia','night']){
+    await page.click(`.options-row [data-theme-choice="${theme}"]`); await sleep(200);
+    const m=await geo();
+    check(`v1.4.7 thème ${theme} ordinateur sans débordement`,
+      m.overflow<=0&&m.view.w>=1180&&m.labels.every(x=>x>0),JSON.stringify(m));
+  }
+  // dialogues recherche / signets / sommaire à la mesure ordinateur
+  await page.click('#btn-search'); await sleep(600);
+  let dlg=await page.evaluate(()=>{const d=document.querySelector('#dialog-reference');
+    const b=d.getBoundingClientRect();
+    return {open:d.open,w:Math.round(b.width),overflow:document.documentElement.scrollWidth-innerWidth};});
+  check('v1.4.7 dialogue recherche ordinateur élargi',
+    dlg.open&&dlg.w>=640&&dlg.w<=760&&dlg.overflow<=0,JSON.stringify(dlg));
+  await page.keyboard.press('Escape'); await sleep(300);
+  await page.click('#btn-bookmarks'); await sleep(500);
+  dlg=await page.evaluate(()=>{const d=document.querySelector('#dialog-reference');
+    return {open:d.open,w:Math.round(d.getBoundingClientRect().width)};});
+  check('v1.4.7 dialogue signets ordinateur élargi',dlg.open&&dlg.w>=640,JSON.stringify(dlg));
+  await page.keyboard.press('Escape'); await sleep(300);
+  await page.click('#btn-outline'); await sleep(500);
+  dlg=await page.evaluate(()=>{const d=document.querySelector('#dialog-reference');
+    return {open:d.open,w:Math.round(d.getBoundingClientRect().width)};});
+  check('v1.4.7 dialogue sommaire ordinateur élargi',dlg.open&&dlg.w>=640,JSON.stringify(dlg));
+  await page.keyboard.press('Escape'); await sleep(300);
+  // carte ordinateur
+  await page.click('#btn-open-map'); await sleep(700);
+  const map=await page.evaluate(()=>{const v=document.querySelector('#view-map').getBoundingClientRect();
+    return {w:Math.round(v.width),overflow:document.documentElement.scrollWidth-innerWidth};});
+  check('v1.4.7 carte ordinateur sans régression',
+    map.w>=1000&&map.w<=1160&&map.overflow<=0,JSON.stringify(map));
+  await page.click('#btn-map-back'); await sleep(600);
+  await page.click('#btn-back-library'); await sleep(600);
+  // texte : mesure généreuse mais bornée, police adaptée
+  await openBadge('Texte');
+  const txt=await geo(); console.log('desktop v1.4.7 TXT:',JSON.stringify(txt));
+  const font=await page.$eval('#derived-page',e=>parseFloat(getComputedStyle(e).fontSize));
+  check('v1.4.7 texte ordinateur mesure 860-960px, police >=17px',
+    txt.article.w>=860&&txt.article.w<=960&&font>=17&&txt.overflow<=0,
+    JSON.stringify(txt)+'/'+font);
+  // mobile strictement inchangé (valeurs v1.4.6)
+  await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
+  await sleep(600);
+  if(await page.evaluate(()=>document.querySelector('#view-reader').hidden)){
+    await page.waitForFunction(()=>document.querySelectorAll('.doc-card').length>=1);
+    await openBadge('PDF');
+  }
+  const mob=await geo(); console.log('mobile v1.4.7 inchangé:',JSON.stringify(mob));
+  check('v1.4.7 mobile 390 inchangé (outils ~189, page ~338, cibles ≥44)',
+    mob.tools.h>=180&&mob.tools.h<=200&&mob.scroll.h>=330&&mob.scroll.h<=350
+    &&mob.minTarget>=44&&mob.overflow<=0,JSON.stringify(mob));
+  check('contexte15 zéro erreur console',errors.length===0,errors.join('|'));
+  await ctx.close();
+}
+
+
 console.log(`\n[ciblés] ${pass} réussis, ${fail} échecs`);
 if(failures.length)console.log('Échecs:',failures.join(' ; '));
 await browser.close(); server.close(); process.exit(fail?1:0);

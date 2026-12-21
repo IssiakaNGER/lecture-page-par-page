@@ -6,7 +6,7 @@
 // sont purgés : l'origine est partagée avec d'autres projets.
 // Pour publier une mise à jour : augmenter CACHE_VERSION ci-dessous.
 
-const CACHE_VERSION = 'lppp-v18'; // v1.4.6 espace honnête, métadonnées légères
+const CACHE_VERSION = 'lppp-v19'; // v1.4.7 lecteur ordinateur pleine largeur utile
 const RUNTIME_CACHE = 'lppp-runtime-v1';
 
 const PRECACHE = [

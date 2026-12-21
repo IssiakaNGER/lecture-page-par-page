@@ -1,4 +1,4 @@
-// Lecture page par page — v1.4.6 publique, 100 % locale.
+// Lecture page par page — v1.4.7 publique, 100 % locale.
 // Les documents et la progression vivent dans IndexedDB, sur l'appareil.
 // Aucune donnée n'est envoyée sur le réseau.
 
@@ -342,7 +342,7 @@ const app = {
    4. sw.js       : CACHE_VERSION (incrémenter) + commentaire
    5. README.md   : section de la nouvelle version
    6. manifest.webmanifest : champ "version" s'il est présent */
-const APP_VERSION = 'v1.4.6';
+const APP_VERSION = 'v1.4.7';
 const MAX_PDF_BYTES = 300 * 1024 * 1024; // au-delà, le navigateur risque de refuser le stockage
 const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3];
 const zoom = () => ZOOM_STEPS[app.zoomIndex];
@@ -1773,8 +1773,12 @@ async function renderDerivedPage({ resetScroll = false } = {}) {
     image.hidden = true;
     article.hidden = false;
     article.innerHTML = page.html || '';
-    article.style.fontSize = `${(1.06 * zoom()).toFixed(3)}rem`;
-    article.style.width = `${Math.floor(Math.min(fitWidth, 720))}px`;
+    // Ordinateur (v1.4.7) : mesure de lecture plus généreuse
+    // (920 px, police un peu plus grande) sans ligne interminable ;
+    // mobile strictement inchangé (720 px, 1.06rem).
+    const desktop = window.innerWidth >= 900;
+    article.style.fontSize = `${((desktop ? 1.14 : 1.06) * zoom()).toFixed(3)}rem`;
+    article.style.width = `${Math.floor(Math.min(fitWidth, desktop ? 920 : 720))}px`;
     wrap.style.width = article.style.width;
     wrap.style.height = '';
     // Images extraites d'un DOCX : object URLs locaux, jamais de réseau.

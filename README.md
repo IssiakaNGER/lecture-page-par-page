@@ -48,6 +48,24 @@ la marques comme **lue**, et l'application te ramène toujours à la
 - **Hors ligne complet** après la première visite, **aucun compte**,
   aucune publicité, aucun suivi.
 
+## Lecteur ordinateur pleine largeur utile v1.4.7
+
+- **Retour réel sur PC (Chrome et Firefox)** : hors plein écran,
+  la colonne de lecture de 780 px laissait l'écran à moitié vide.
+  Sur ordinateur (≥ 900 px), le lecteur utilise maintenant la
+  largeur utile, plafonnée à 1240 px pour rester lisible : page
+  PDF/images aussi grande que la hauteur le permet, et pour
+  Word/texte/Markdown une mesure de lecture plus généreuse
+  (920 px, police adaptée) sans ligne interminable.
+- **Outils compactés sur ordinateur** : en-tête, outils du haut
+  et bas du lecteur (navigation/zoom et progression côte à côte)
+  rendent leur hauteur à la page — à 1440×900, la page visible
+  passe de 500 à 560 px et la part d'écran de lecture de 29 % à
+  52 %. Libellés texte toujours visibles.
+- Bibliothèque, carte et dialogues (recherche, signets, sommaire)
+  élargis à la mesure de l'écran. **Mobile et plein écran
+  inchangés**, aucun changement de données, zéro suivi.
+
 ## Espace honnête et métadonnées légères v1.4.6
 
 - **Cause corrigée à la racine** : la dernière page lue et la
