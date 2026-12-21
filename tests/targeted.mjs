@@ -25,11 +25,20 @@ async function newPage(ctx){
 }
 const idbDocs=(page)=>page.evaluate(()=>new Promise((res,rej)=>{
   const r=indexedDB.open('lecture-page-par-page'); r.onsuccess=()=>{const db=r.result;
-    const tx=db.transaction(['documents','pageStates','bookmarks'],'readonly');
-    const out={}; let n=0; const done=()=>{if(++n===3)res(out);};
-    tx.objectStore('documents').getAll().onsuccess=e=>{out.docs=e.target.result.map(d=>({id:d.id,title:d.title,numPages:d.numPages,sha256:d.sha256||null}));done();};
+    const stores=['documents','pageStates','bookmarks'];
+    if(db.objectStoreNames.contains('docMeta'))stores.push('docMeta');
+    const tx=db.transaction(stores,'readonly');
+    const out={meta:[]}; let n=0; const done=()=>{if(++n===stores.length){
+      // v1.4.6 : empreinte/dernière page peuvent vivre dans docMeta
+      for(const d of out.docs){const m=out.meta.find(x=>x.docId===d.id);
+        if(m){if(m.sha256)d.sha256=m.sha256;
+          if(Number.isInteger(m.lastPage))d.lastPage=m.lastPage;}}
+      res(out);}};
+    tx.objectStore('documents').getAll().onsuccess=e=>{out.docs=e.target.result.map(d=>({id:d.id,title:d.title,numPages:d.numPages,sha256:d.sha256||null,lastPage:d.lastPage||null}));done();};
     tx.objectStore('pageStates').getAll().onsuccess=e=>{out.states=e.target.result;done();};
     tx.objectStore('bookmarks').getAll().onsuccess=e=>{out.bookmarks=e.target.result;done();};
+    if(stores.includes('docMeta'))
+      tx.objectStore('docMeta').getAll().onsuccess=e=>{out.meta=e.target.result;done();};
   }; r.onerror=()=>rej(r.error);}));
 
 // ===== Contexte 1 : restauration exacte entre doublons =====
@@ -816,7 +825,7 @@ const idbDocs=(page)=>page.evaluate(()=>new Promise((res,rej)=>{
     usage.total.includes('Espace utilisé sur cet appareil : environ 2,5 Go'),usage.total);
   check('v1.4.3 détail documents + application/caches',
     /Documents : environ [\d,]+ (Ko|Mo)/.test(usage.detail)
-    &&usage.detail.includes('Application et caches : environ 2,5 Go'),usage.detail);
+    &&usage.detail.includes('Application, caches et copie temporaire du navigateur : environ 2,5 Go'),usage.detail);
   check('v1.4.3 note navigateur/Android honnête',
     usage.note.includes('Tout reste sur cet appareil')
     &&usage.note.includes('navigateur compte ce poids')
@@ -921,7 +930,7 @@ const idbDocs=(page)=>page.evaluate(()=>new Promise((res,rej)=>{
   }));
   check('v1.4.3 formatage Mo sans fausse décimale',
     mo.total.includes('environ 12 Mo')&&mo.detail.includes('Documents : environ 0 octet')
-    &&mo.detail.includes('Application et caches : environ 12 Mo'),JSON.stringify(mo));
+    &&mo.detail.includes('Application, caches et copie temporaire du navigateur : environ 12 Mo'),JSON.stringify(mo));
   await page.evaluate(()=>sessionStorage.setItem('lppp-no-estimate','1'));
   await page.reload({waitUntil:'networkidle0'});
   const input=await page.$('#file-input');
@@ -1140,6 +1149,92 @@ const idbDocs=(page)=>page.evaluate(()=>new Promise((res,rej)=>{
   check('v1.4.5 sommaire Markdown toujours listé', dlg.items>=2,JSON.stringify(dlg));
   await closeDialog();
   check('contexte13 zéro erreur console',errors.length===0,errors.join('|'));
+  await ctx.close();
+}
+
+
+// ===== Contexte 14 : espace honnête + docMeta v1.4.6 =====
+// Défaut réel (capture d'Issiaka, v1.4.5) : 55 Mo avant lecture,
+// 93 Mo après reprise d'un livre de 39 Mo, libellé « Application et
+// caches : 43 Mo ». Cause : goToPage réécrivait l'enregistrement
+// document (Blob inclus) à chaque page ; LevelDB conservait
+// l'ancienne copie. Correction : docMeta léger + usageDetails.
+{
+  const ctx=await browser.createBrowserContext(); const {page,errors}=await newPage(ctx);
+  await page.evaluateOnNewDocument(()=>{
+    const MB=1024*1024;
+    Object.defineProperty(StorageManager.prototype,'estimate',{
+      configurable:true,
+      value:async()=>({usage:Math.round(105*MB),quota:10*1024*MB,
+        usageDetails:{caches:Math.round(4.4*MB),
+          indexedDB:Math.round(100*MB),serviceWorkerRegistrations:0}}),
+    });
+  });
+  await page.goto(BASE,{waitUntil:'networkidle0'});
+  const input=await page.$('#file-input');
+  await input.uploadFile('tests/fixtures/livre-a.pdf');
+  await page.waitForFunction(()=>document.querySelectorAll('.doc-card').length===1);
+  await page.waitForFunction(()=>
+    document.querySelector('#storage-usage-detail').textContent
+      .includes('Copie temporaire du navigateur'),{timeout:10000});
+  const usage=await page.evaluate(()=>({
+    total:document.querySelector('#storage-usage-total').textContent,
+    detail:document.querySelector('#storage-usage-detail').textContent,
+  }));
+  console.log('espace v1.4.6:',JSON.stringify(usage));
+  check('v1.4.6 total navigateur conservé (105 Mo)',
+    usage.total.includes('environ 105 Mo'),usage.total);
+  check('v1.4.6 application/caches = caches réels (4,4 Mo), pas le reste',
+    usage.detail.includes('Application et caches : environ 4,4 Mo'),usage.detail);
+  check('v1.4.6 copie temporaire annoncée comme telle',
+    /Copie temporaire du navigateur : environ 100 Mo/.test(usage.detail)
+    &&usage.detail.includes('disparaîtra'),usage.detail);
+  // lecture : docMeta suit la page, l'enregistrement document n'est
+  // pas réécrit (lastPage historique reste à 1, Blob intact)
+  await page.$$eval('.doc-card [data-action="resume"]',els=>els[0].click());
+  await sleep(1500);
+  await page.click('#btn-mark-read'); await sleep(700);
+  await page.click('#btn-mark-read'); await sleep(700);
+  const idb=await page.evaluate(()=>new Promise((res,rej)=>{
+    const r=indexedDB.open('lecture-page-par-page');
+    r.onsuccess=()=>{const db=r.result;
+      const tx=db.transaction(['documents','docMeta'],'readonly');
+      const out={version:db.version};
+      tx.objectStore('documents').getAll().onsuccess=e=>{
+        out.doc=e.target.result.map(d=>({lastPage:d.lastPage,
+          blobSize:d.blob?d.blob.size:0}));};
+      tx.objectStore('docMeta').getAll().onsuccess=e=>{out.meta=e.target.result;};
+      tx.oncomplete=()=>res(out);};
+    r.onerror=()=>rej(r.error);}));
+  console.log('docMeta v1.4.6:',JSON.stringify(idb));
+  check('v1.4.6 base v4 avec docMeta', idb.version===4,JSON.stringify(idb));
+  check('v1.4.6 dernière page dans docMeta (3), document non réécrit (1)',
+    idb.meta.length===1&&idb.meta[0].lastPage===3
+    &&idb.doc.length===1&&idb.doc[0].lastPage===1&&idb.doc[0].blobSize>0,
+    JSON.stringify(idb));
+  check('v1.4.6 dernière ouverture dans docMeta',
+    Number.isFinite(idb.meta[0].lastOpenedAt),JSON.stringify(idb.meta));
+  // rechargement : reprise et progression intactes
+  await page.reload({waitUntil:'networkidle0'}); await sleep(1200);
+  check('v1.4.6 bibliothèque après rechargement',
+    await page.$$eval('.doc-card',els=>els.length)===1);
+  await page.$$eval('.doc-card [data-action="resume"]',els=>els[0].click());
+  await sleep(1500);
+  check('v1.4.6 reprise page 3 après rechargement',
+    await page.$eval('#goto-input',e=>e.value)==='3');
+  await page.click('#btn-back-library'); await sleep(700);
+  // suppression : docMeta part avec le document, aucun orphelin
+  await page.evaluate(()=>document.querySelector('.doc-card [data-action="delete"]').click());
+  await sleep(500);
+  await page.$$eval('#dialog-delete button',els=>els.find(b=>b.value==='ok').click());
+  await page.waitForFunction(()=>document.querySelectorAll('.doc-card').length===0);
+  const metaLeft=await page.evaluate(()=>new Promise((res,rej)=>{
+    const r=indexedDB.open('lecture-page-par-page');
+    r.onsuccess=()=>{const tx=r.result.transaction('docMeta','readonly');
+      tx.objectStore('docMeta').count().onsuccess=e=>res(e.target.result);};
+    r.onerror=()=>rej(r.error);}));
+  check('v1.4.6 suppression sans docMeta orphelin', metaLeft===0,String(metaLeft));
+  check('contexte14 zéro erreur console',errors.length===0,errors.join('|'));
   await ctx.close();
 }
 

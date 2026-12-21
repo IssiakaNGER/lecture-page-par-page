@@ -48,6 +48,24 @@ la marques comme **lue**, et l'application te ramène toujours à la
 - **Hors ligne complet** après la première visite, **aucun compte**,
   aucune publicité, aucun suivi.
 
+## Espace honnête et métadonnées légères v1.4.6
+
+- **Cause corrigée à la racine** : la dernière page lue et la
+  dernière ouverture vivaient dans l'enregistrement du document,
+  avec son fichier. Chaque page lue réécrivait donc tout le livre
+  (des dizaines de Mo) dans IndexedDB, et le navigateur conservait
+  l'ancienne copie jusqu'à sa compaction interne : l'espace estimé
+  doublait pendant la lecture (constaté : 55 → 93 Mo après reprise
+  d'un livre de 39 Mo, caches inchangés). Ces métadonnées vivent
+  désormais dans un magasin séparé léger (`docMeta`, base v4,
+  migration sans perte, repli sur les anciens champs) ; lire ne
+  réécrit plus jamais le fichier du livre.
+- **Affichage honnête** : quand le navigateur fournit le détail
+  (`usageDetails`), la carte Sauvegarde distingue documents,
+  application et caches, et — le cas échéant — la copie temporaire
+  du navigateur, annoncée comme telle. Sans ce détail, le reste
+  n'est plus attribué à la seule application.
+
 ## Bouton Sommaire toujours visible v1.4.5
 
 - **Le bouton « ☰ Sommaire » est toujours présent** dans le lecteur,

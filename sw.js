@@ -6,7 +6,7 @@
 // sont purgés : l'origine est partagée avec d'autres projets.
 // Pour publier une mise à jour : augmenter CACHE_VERSION ci-dessous.
 
-const CACHE_VERSION = 'lppp-v17'; // v1.4.5 bouton Sommaire toujours visible
+const CACHE_VERSION = 'lppp-v18'; // v1.4.6 espace honnête, métadonnées légères
 const RUNTIME_CACHE = 'lppp-runtime-v1';
 
 const PRECACHE = [

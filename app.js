@@ -1,4 +1,4 @@
-// Lecture page par page — v1.4.5 publique, 100 % locale.
+// Lecture page par page — v1.4.6 publique, 100 % locale.
 // Les documents et la progression vivent dans IndexedDB, sur l'appareil.
 // Aucune donnée n'est envoyée sur le réseau.
 
@@ -23,10 +23,14 @@ const STANDARD_FONT_URL = new URL('./vendor/standard_fonts/', import.meta.url).h
    - pageStates : { docId, page, state: 'read' | 'reread' }
                   (absence d'enregistrement = page à lire)
    - bookmarks  : { docId, page, name } (un signet par page et livre)
+   - docMeta    : { docId, lastPage, lastOpenedAt } métadonnées
+                  légères, séparées du document (v1.4.6) : les
+                  mettre à jour ne réécrit jamais le Blob du livre.
+                  Absent = repli sur les champs du document.
    ============================================================ */
 
 const DB_NAME = 'lecture-page-par-page';
-const DB_VERSION = 3; // v3 : pages/assets dérivés (formats v1.4), données v1/v2 préservées
+const DB_VERSION = 4; // v4 : docMeta séparé (v1.4.6) ; v3 : pages/assets dérivés ; données préservées
 let dbPromise = null;
 
 function openDb() {
@@ -53,6 +57,9 @@ function openDb() {
         if (!db.objectStoreNames.contains('derivedAssets')) {
           const store = db.createObjectStore('derivedAssets', { keyPath: ['docId', 'assetId'] });
           store.createIndex('byDoc', 'docId', { unique: false });
+        }
+        if (!db.objectStoreNames.contains('docMeta')) {
+          db.createObjectStore('docMeta', { keyPath: 'docId' });
         }
       };
       req.onsuccess = () => {
@@ -106,6 +113,36 @@ const dbGetDerivedPages = (docId) =>
   idb('derivedPages', 'readonly', (s) => s.index('byDoc').getAll(docId));
 const dbGetDerivedAsset = (docId, assetId) =>
   idb('derivedAssets', 'readonly', (s) => s.get([docId, assetId]));
+const dbGetAllDocMeta = () => idb('docMeta', 'readonly', (s) => s.getAll());
+const dbGetDocMeta = (docId) => idb('docMeta', 'readonly', (s) => s.get(docId));
+// Métadonnées légères (dernière page, dernière ouverture) : écrites
+// dans docMeta, JAMAIS en réécrivant l'enregistrement document.
+// Réécrire le document recopierait son Blob (des dizaines de Mo)
+// dans IndexedDB à chaque page lue, et le navigateur conserverait
+// l'ancienne copie jusqu'à compaction : l'espace estimé doublait
+// pendant la lecture (constaté en v1.4.5 : 55 → 93 Mo).
+function dbPutDocMeta(docId, patch) {
+  return idbTx(['docMeta'], 'readwrite', (tx) => {
+    const store = tx.objectStore('docMeta');
+    const req = store.get(docId);
+    req.onsuccess = () => {
+      store.put({ ...(req.result || { docId }), ...patch, docId });
+    };
+  });
+}
+// Applique les métadonnées docMeta par-dessus les champs historiques
+// du document (documents d'avant v1.4.6 sans docMeta : inchangés).
+function mergeDocMeta(docs, metas) {
+  const byId = new Map((metas || []).map((m) => [m.docId, m]));
+  for (const doc of docs) {
+    const meta = byId.get(doc.id);
+    if (!meta) continue;
+    if (Number.isInteger(meta.lastPage)) doc.lastPage = meta.lastPage;
+    if (Number.isFinite(meta.lastOpenedAt)) doc.lastOpenedAt = meta.lastOpenedAt;
+    if (typeof meta.sha256 === 'string') doc.sha256 = meta.sha256;
+  }
+  return docs;
+}
 
 // Import atomique d'un livre converti : document, pages dérivées et
 // assets dans UNE transaction. Échec = rien n'est ajouté.
@@ -147,8 +184,8 @@ async function dbReplaceDocProgress(doc, validStates, validBookmarks = null) {
   // validBookmarks === null : ancienne sauvegarde sans signets,
   // on préserve les signets actuels. Sinon remplacement atomique.
   const stores = validBookmarks === null
-    ? ['documents', 'pageStates']
-    : ['documents', 'pageStates', 'bookmarks'];
+    ? ['docMeta', 'pageStates']
+    : ['docMeta', 'pageStates', 'bookmarks'];
   await idbTx(stores, 'readwrite', (tx) => {
     const statesStore = tx.objectStore('pageStates');
     const req = statesStore.index('byDoc').getAllKeys(doc.id);
@@ -158,7 +195,17 @@ async function dbReplaceDocProgress(doc, validStates, validBookmarks = null) {
         for (const st of validStates) {
           statesStore.put({ docId: doc.id, page: st.page, state: st.state });
         }
-        tx.objectStore('documents').put(doc);
+        // Dernière page restaurée dans docMeta : ne pas réécrire le
+        // document (et son Blob) pour une métadonnée.
+        const metaStore = tx.objectStore('docMeta');
+        const metaReq = metaStore.get(doc.id);
+        metaReq.onsuccess = () => {
+          metaStore.put({
+            ...(metaReq.result || { docId: doc.id }),
+            docId: doc.id,
+            lastPage: doc.lastPage || 1,
+          });
+        };
       } catch (err) {
         tx.__lpppError = err;
         try { tx.abort(); } catch { /* déjà terminée */ }
@@ -186,9 +233,10 @@ async function dbReplaceDocProgress(doc, validStates, validBookmarks = null) {
 // pages dérivées et assets.
 async function dbDeleteDocument(docId) {
   await idbTx(
-    ['documents', 'pageStates', 'bookmarks', 'derivedPages', 'derivedAssets'],
+    ['documents', 'pageStates', 'bookmarks', 'derivedPages', 'derivedAssets', 'docMeta'],
     'readwrite', (tx) => {
     tx.objectStore('documents').delete(docId);
+    tx.objectStore('docMeta').delete(docId);
     for (const storeName of ['pageStates', 'bookmarks', 'derivedPages', 'derivedAssets']) {
       const store = tx.objectStore(storeName);
       const req = store.index('byDoc').getAllKeys(docId);
@@ -208,13 +256,19 @@ async function dbDeleteDocument(docId) {
 // (lues ET à relire) et remettre la reprise à la page 1, dans UNE
 // transaction. Les signets sont conservés. Échec = rien ne change.
 async function dbResetProgress(docId) {
-  await idbTx(['documents', 'pageStates'], 'readwrite', (tx) => {
+  await idbTx(['documents', 'pageStates', 'docMeta'], 'readwrite', (tx) => {
     const docsStore = tx.objectStore('documents');
     const getReq = docsStore.get(docId);
     getReq.onsuccess = () => {
       try {
         if (!getReq.result) throw new Error('Document introuvable');
-        docsStore.put({ ...getReq.result, lastPage: 1 });
+        const metaStore = tx.objectStore('docMeta');
+        const metaReq = metaStore.get(docId);
+        metaReq.onsuccess = () => {
+          metaStore.put({
+            ...(metaReq.result || { docId }), docId, lastPage: 1,
+          });
+        };
       } catch (err) {
         tx.__lpppError = err;
         try { tx.abort(); } catch { /* déjà terminée */ }
@@ -288,7 +342,7 @@ const app = {
    4. sw.js       : CACHE_VERSION (incrémenter) + commentaire
    5. README.md   : section de la nouvelle version
    6. manifest.webmanifest : champ "version" s'il est présent */
-const APP_VERSION = 'v1.4.5';
+const APP_VERSION = 'v1.4.6';
 const MAX_PDF_BYTES = 300 * 1024 * 1024; // au-delà, le navigateur risque de refuser le stockage
 const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3];
 const zoom = () => ZOOM_STEPS[app.zoomIndex];
@@ -989,8 +1043,15 @@ async function cleanupOrphans() {
   try {
     const docs = await dbGetAllDocs();
     const ids = new Set(docs.map((d) => d.id));
-    await idbTx(['pageStates', 'bookmarks', 'derivedPages', 'derivedAssets'],
+    await idbTx(['pageStates', 'bookmarks', 'derivedPages', 'derivedAssets', 'docMeta'],
       'readwrite', (tx) => {
+        const metaStore = tx.objectStore('docMeta');
+        const metaReq = metaStore.getAllKeys();
+        metaReq.onsuccess = () => {
+          for (const key of metaReq.result) {
+            if (!ids.has(key)) metaStore.delete(key);
+          }
+        };
         for (const storeName of ['pageStates', 'bookmarks', 'derivedPages', 'derivedAssets']) {
           const store = tx.objectStore(storeName);
           const req = store.getAllKeys();
@@ -1012,6 +1073,9 @@ async function cleanupOrphans() {
      et la longueur UTF-8 des textes, sans charger les fichiers ;
    - total : navigator.storage.estimate() quand le navigateur le
      fournit (application + caches + documents, pour cette origine) ;
+   - détail : usageDetails sépare caches et IndexedDB ; un excédent
+     IndexedDB est une copie temporaire du navigateur, jamais
+     attribuée à l'application (v1.4.6) ;
    - sans cette API : on affiche la part documents seule et on le dit.
    Le résultat par document est mis en cache mémoire : le curseur
    IndexedDB ne repasse que si la bibliothèque change.
@@ -1071,13 +1135,20 @@ async function refreshStorageUsage(documentsBytes = app.documentsBytes) {
   if (!totalEl || !detailEl || documentsBytes === null) return;
   const token = ++app.storageToken;
   let usage = null;
+  let usageDetails = null;
   if (navigator.storage && typeof navigator.storage.estimate === 'function') {
     try {
       const estimate = await Promise.race([
         navigator.storage.estimate(),
         new Promise((resolve) => { setTimeout(() => resolve(null), 1500); }),
       ]);
-      if (estimate && Number.isFinite(estimate.usage)) usage = estimate.usage;
+      if (estimate && Number.isFinite(estimate.usage)) {
+        usage = estimate.usage;
+        if (estimate.usageDetails
+          && typeof estimate.usageDetails === 'object') {
+          usageDetails = estimate.usageDetails;
+        }
+      }
     } catch { usage = null; }
   }
   if (token !== app.storageToken) return; // un calcul plus récent a gagné
@@ -1095,16 +1166,42 @@ async function refreshStorageUsage(documentsBytes = app.documentsBytes) {
   const total = Math.max(usage, documentsBytes);
   totalEl.textContent = 'Espace utilisé sur cet appareil : '
     + `environ ${formatBytes(total)}`;
+  // Détail honnête (v1.4.6) : le reste de l'estimation n'est pas
+  // forcément l'application. Pendant la lecture, le navigateur peut
+  // conserver temporairement une ancienne copie des documents dans
+  // IndexedDB (jusqu'à sa compaction interne) : constaté en v1.4.5,
+  // 55 → 93 Mo après reprise d'un livre de 39 Mo, caches inchangés.
+  // usageDetails, quand il existe, sépare caches et IndexedDB.
+  const cachesBytes = usageDetails
+    && Number.isFinite(usageDetails.caches) ? usageDetails.caches : null;
+  const idbBytes = usageDetails
+    && Number.isFinite(usageDetails.indexedDB) ? usageDetails.indexedDB : null;
+  if (cachesBytes !== null && idbBytes !== null) {
+    const tempBytes = Math.max(0, idbBytes - documentsBytes);
+    // Seuil : progression/signets et arrondis restent sous quelques
+    // centaines de Ko ; au-delà, c'est une copie temporaire réelle.
+    const tempThreshold = Math.max(2 * 1024 * 1024, documentsBytes * 0.1);
+    detailEl.textContent = `${documentsText} · Application et caches : `
+      + `environ ${formatBytes(cachesBytes)}`
+      + (tempBytes > tempThreshold
+        ? ` · Copie temporaire du navigateur : environ ${formatBytes(tempBytes)} `
+          + '(ancienne copie des documents, elle disparaîtra d\'elle-même).'
+        : '');
+    return;
+  }
   detailEl.textContent = usage > documentsBytes
-    ? `${documentsText} · Application et caches : environ ${formatBytes(usage - documentsBytes)}`
+    ? `${documentsText} · Application, caches et copie temporaire du navigateur : `
+      + `environ ${formatBytes(usage - documentsBytes)}`
     : `${documentsText} · Application et caches inclus dans l'estimation du navigateur.`;
 }
 
 async function renderLibrary() {
   await cleanupOrphans();
-  const [docs, allStates, allBookmarks] = await Promise.all([
+  const [docs, allStates, allBookmarks, allMeta] = await Promise.all([
     dbGetAllDocs(), dbGetAllStates(), dbGetAllBookmarks(),
+    dbGetAllDocMeta().catch(() => []),
   ]);
+  mergeDocMeta(docs, allMeta);
   const statesByDoc = new Map();
   for (const st of allStates) {
     if (!statesByDoc.has(st.docId)) statesByDoc.set(st.docId, new Map());
@@ -1526,8 +1623,9 @@ async function openDocument(docId, startPage, { showMap = false } = {}) {
       if (pdf) await pdf.destroy().catch(() => {});
       return;
     }
-    const [states, bookmarks, stillThere] = await Promise.all([
+    const [states, bookmarks, stillThere, meta] = await Promise.all([
       dbGetStates(docId), dbGetBookmarks(docId), dbGetDoc(docId),
+      dbGetDocMeta(docId).catch(() => null),
     ]);
     if (token !== app.openToken) {
       if (pdf) await pdf.destroy().catch(() => {});
@@ -1548,8 +1646,10 @@ async function openDocument(docId, startPage, { showMap = false } = {}) {
     app.outline = format === 'pdf' ? [] : (Array.isArray(stillThere.outline) ? stillThere.outline : []);
     app.searchIndex = null;
     if (format === 'pdf') app.outlinePromise = loadOutline();
+    if (meta) mergeDocMeta([stillThere], [meta]);
     stillThere.lastOpenedAt = Date.now();
-    await dbPutDoc(stillThere).catch(() => {});
+    await dbPutDocMeta(docId, { lastOpenedAt: stillThere.lastOpenedAt })
+      .catch(() => {});
     if (token !== app.openToken) return;
     $('reader-title').textContent = stillThere.title;
     $('reader-title').title = stillThere.title;
@@ -1594,7 +1694,7 @@ async function goToPage(page, { highlight = null } = {}) {
       && app.lastRendered === `${app.doc.id}:${target}`) return;
   app.currentPage = target;
   app.doc.lastPage = app.currentPage;
-  dbPutDoc(app.doc).catch(() => {});
+  dbPutDocMeta(app.doc.id, { lastPage: app.currentPage }).catch(() => {});
   updateReaderUi();
   // Tout changement de page repart en haut de la page (zoom conservé).
   await renderCurrentPage({ resetScroll: true });
@@ -3281,7 +3381,8 @@ async function ensureDocSha(doc) {
     const sha = await sha256Hex(buffer);
     if (sha) {
       doc.sha256 = sha;
-      await dbPutDoc(doc).catch(() => {});
+      // Empreinte mémorisée dans docMeta : ne pas réécrire le Blob.
+      await dbPutDocMeta(doc.id, { sha256: sha }).catch(() => {});
     }
     return sha;
   } catch {
@@ -3317,9 +3418,11 @@ function updateBackupCard(hasProgress) {
 }
 
 async function exportBackup() {
-  const [docs, allStates, allBookmarks] = await Promise.all([
+  const [docs, allStates, allBookmarks, allMeta] = await Promise.all([
     dbGetAllDocs(), dbGetAllStates(), dbGetAllBookmarks(),
+    dbGetAllDocMeta().catch(() => []),
   ]);
+  mergeDocMeta(docs, allMeta);
   if (!docs.length) {
     toast('Ta bibliothèque est vide : rien à sauvegarder pour l\'instant.', 5000);
     return;
@@ -3409,7 +3512,8 @@ async function importBackup(file) {
     return;
   }
 
-  const docs = await dbGetAllDocs();
+  const docs = mergeDocMeta(await dbGetAllDocs(),
+    await dbGetAllDocMeta().catch(() => []));
   // Empreintes des documents présents (anciens inclus) pour un
   // rapprochement exact quand la sauvegarde en contient une.
   for (const doc of docs) await ensureDocSha(doc);
