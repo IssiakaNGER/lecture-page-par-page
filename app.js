@@ -1,4 +1,4 @@
-// Lecture page par page — v1.4.4 publique, 100 % locale.
+// Lecture page par page — v1.4.5 publique, 100 % locale.
 // Les documents et la progression vivent dans IndexedDB, sur l'appareil.
 // Aucune donnée n'est envoyée sur le réseau.
 
@@ -288,7 +288,7 @@ const app = {
    4. sw.js       : CACHE_VERSION (incrémenter) + commentaire
    5. README.md   : section de la nouvelle version
    6. manifest.webmanifest : champ "version" s'il est présent */
-const APP_VERSION = 'v1.4.4';
+const APP_VERSION = 'v1.4.5';
 const MAX_PDF_BYTES = 300 * 1024 * 1024; // au-delà, le navigateur risque de refuser le stockage
 const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3];
 const zoom = () => ZOOM_STEPS[app.zoomIndex];
@@ -1546,9 +1546,8 @@ async function openDocument(docId, startPage, { showMap = false } = {}) {
     app.states = new Map(states.map((st) => [st.page, st.state]));
     app.bookmarks = new Map(bookmarks.map((bm) => [bm.page, bm.name]));
     app.outline = format === 'pdf' ? [] : (Array.isArray(stillThere.outline) ? stillThere.outline : []);
-    $('btn-outline').hidden = app.outline.length === 0;
     app.searchIndex = null;
-    if (format === 'pdf') loadOutline();
+    if (format === 'pdf') app.outlinePromise = loadOutline();
     stillThere.lastOpenedAt = Date.now();
     await dbPutDoc(stillThere).catch(() => {});
     if (token !== app.openToken) return;
@@ -2087,6 +2086,7 @@ function openReferenceDialog(title, { searchMode = false } = {}) {
   $('search-form').hidden = !searchMode;
   $('reference-status').textContent = '';
   $('reference-list').innerHTML = '';
+  $('btn-reference-bookmarks').hidden = true;
   const dialog = $('dialog-reference');
   if (!dialog.open) dialog.showModal();
   if (searchMode) setTimeout(() => $('search-input').focus(), 50);
@@ -2247,7 +2247,6 @@ async function resolveOutlinePage(dest) {
 async function loadOutline() {
   const pdf = app.pdf;
   const docId = app.doc && app.doc.id;
-  $('btn-outline').hidden = true;
   if (!pdf) return;
   try {
     const outline = await pdf.getOutline();
@@ -2270,18 +2269,32 @@ async function loadOutline() {
     await walk(outline, 0);
     if (app.pdf !== pdf || !app.doc || app.doc.id !== docId) return;
     app.outline = flat;
-    $('btn-outline').hidden = flat.length === 0;
   } catch (err) {
     console.warn('Sommaire PDF illisible :', err);
-    if (app.pdf === pdf) {
-      app.outline = [];
-      $('btn-outline').hidden = true;
-    }
+    if (app.pdf === pdf) app.outline = [];
   }
 }
 
-function openOutlineList() {
-  if (!app.doc || !app.outline.length) return;
+async function openOutlineList() {
+  if (!app.doc) return;
+  const docId = app.doc.id;
+  // Le sommaire PDF se charge en arrière-plan : attendre sa fin
+  // pour ne jamais annoncer à tort qu'il n'y en a pas.
+  if (app.outlinePromise) {
+    openReferenceDialog('☰ Sommaire du document');
+    $('reference-status').textContent = 'Lecture du sommaire du document…';
+    try { await app.outlinePromise; } catch { /* déjà journalisé */ }
+    if (!app.doc || app.doc.id !== docId) return;
+    if (!$('dialog-reference').open) return;
+  }
+  if (!app.outline.length) {
+    openReferenceDialog('☰ Sommaire du document');
+    renderReferenceItems([],
+      'Ce document ne contient pas de sommaire intégré. '
+      + 'Tes signets peuvent te servir de sommaire personnel.');
+    $('btn-reference-bookmarks').hidden = false;
+    return;
+  }
   openReferenceDialog('☰ Sommaire du document');
   $('reference-status').textContent = `${app.outline.length} entrée${app.outline.length > 1 ? 's' : ''} dans le sommaire du document.`
     + (app.outline.length >= 500 ? ' 500 premières entrées affichées.' : '');
@@ -3766,6 +3779,7 @@ function bindEvents() {
   $('btn-map-bookmarks').addEventListener('click', openBookmarksList);
   $('btn-reread-list').addEventListener('click', openRereadList);
   $('btn-outline').addEventListener('click', openOutlineList);
+  $('btn-reference-bookmarks').addEventListener('click', openBookmarksList);
   $('btn-reference-close').addEventListener('click', () => {
     $('dialog-reference').close();
   });

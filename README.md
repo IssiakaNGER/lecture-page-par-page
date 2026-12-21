@@ -33,8 +33,8 @@ la marques comme **lue**, et l'application te ramène toujours à la
 - **Documents de référence** : signets nommés (« Dosage »,
   « Conduite à tenir »…), recherche plein texte 100 % locale
   (insensible aux accents et à la casse, index en mémoire seulement),
-  liste des pages « à relire » et sommaire quand il
-  existe — pour retrouver un protocole ou un manuel en quelques
+  liste des pages « à relire » et bouton **Sommaire** toujours
+  visible — pour retrouver un protocole ou un manuel en quelques
   secondes.
 - **Marquer une plage** : restaurer d'un coup une progression déjà faite
   (par exemple les pages 1 à 18).
@@ -47,6 +47,19 @@ la marques comme **lue**, et l'application te ramène toujours à la
   sur l'appareil.
 - **Hors ligne complet** après la première visite, **aucun compte**,
   aucune publicité, aucun suivi.
+
+## Bouton Sommaire toujours visible v1.4.5
+
+- **Le bouton « ☰ Sommaire » est toujours présent** dans le lecteur,
+  tous formats confondus, avec son libellé en toutes lettres. Quand
+  le document contient un sommaire intégré (outline PDF, titres
+  Word ou Markdown), la liste cliquable s'affiche comme avant.
+  Quand il n'en contient pas — PDF scanné ou ancien, images, texte
+  sans titres — le bouton l'explique clairement (« Ce document ne
+  contient pas de sommaire intégré. Tes signets peuvent te servir
+  de sommaire personnel. ») et propose l'accès direct aux signets.
+  Une fonction ne doit pas être invisible sous prétexte qu'un
+  document ne l'alimente pas.
 
 ## Lecteur compact v1.4.4
 

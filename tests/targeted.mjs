@@ -978,8 +978,8 @@ const idbDocs=(page)=>page.evaluate(()=>new Promise((res,rej)=>{
   });
   // 390×844 révisé (libellés visibles) : outils 217 -> ~179 px, page 284 -> ~348 px
   let m=await measure(); console.log('compact 390:',JSON.stringify(m));
-  check('v1.4.4 outils compacts 390px (≤190, avant 217)',m.tools<=190,String(m.tools));
-  check('v1.4.4 page visible agrandie 390px (≥335, avant 284)',m.pageH>=335,String(m.pageH));
+  check('v1.4.5 outils compacts 390px (≤200, avant v1.4.3 217)',m.tools<=200,String(m.tools));
+  check('v1.4.5 page visible agrandie 390px (≥330, avant v1.4.3 284)',m.pageH>=330,String(m.pageH));
   check('v1.4.4 session puis affichage en deux rangées 390px',
     m.themeTop>m.sessionTop+30,`${m.sessionTop}/${m.themeTop}`);
   check('v1.4.4 libellés et noms de thèmes visibles mobile',
@@ -995,8 +995,8 @@ const idbDocs=(page)=>page.evaluate(()=>new Promise((res,rej)=>{
   // 360×800 révisé : outils 334 -> ~179 px, page 240 -> ~304 px
   await page.setViewport({width:360,height:800,isMobile:true,hasTouch:true});
   await sleep(200); m=await measure(); console.log('compact 360:',JSON.stringify(m));
-  check('v1.4.4 outils compacts 360px (≤190, avant 334)',m.tools<=190,String(m.tools));
-  check('v1.4.4 page visible agrandie 360px (≥295, avant 240)',m.pageH>=295,String(m.pageH));
+  check('v1.4.5 outils compacts 360px (≤200, avant v1.4.3 334)',m.tools<=200,String(m.tools));
+  check('v1.4.5 page visible agrandie 360px (≥290, avant v1.4.3 240)',m.pageH>=290,String(m.pageH));
   check('v1.4.4 libellés visibles 360px',
     m.labels.every(l=>l.w>0)&&m.names.every(n=>n.w>0),JSON.stringify(m));
   check('v1.4.4 bas compacté 360px (page-bar ≤140, action ≤155)',
@@ -1008,33 +1008,34 @@ const idbDocs=(page)=>page.evaluate(()=>new Promise((res,rej)=>{
     await page.click(`.options-row [data-theme-choice="${theme}"]`);
     await sleep(150); m=await measure();
     check(`v1.4.4 thème ${theme} 360px compact sans débordement`,
-      m.tools<=190&&m.overflow<=0&&m.minTarget>=44
+      m.tools<=200&&m.overflow<=0&&m.minTarget>=44
       &&m.labels.every(l=>l.w>0)&&m.names.every(n=>n.w>0),JSON.stringify(m));
   }
   await page.click('.options-row [data-theme-choice="light"]');
   // 320px : libellés toujours visibles, sans débordement
   await page.setViewport({width:320,height:700,isMobile:true,hasTouch:true});
   await sleep(200); m=await measure(); console.log('compact 320:',JSON.stringify(m));
-  check('v1.4.4 320px sans débordement, cibles ≥44px, outils ≤200, libellés visibles',
-    m.overflow<=0&&m.minTarget>=44&&m.tools<=200
+  check('v1.4.5 320px sans débordement, cibles ≥44px, outils ≤215, libellés visibles',
+    m.overflow<=0&&m.minTarget>=44&&m.tools<=215
     &&m.labels.every(l=>l.w>0)&&m.names.every(n=>n.w>0),JSON.stringify(m));
   // police 125 % à 360px
   await page.setViewport({width:360,height:800,isMobile:true,hasTouch:true});
   await page.evaluate(()=>{document.documentElement.style.fontSize='20px';});
   await sleep(200); m=await measure(); console.log('compact 360/125%:',JSON.stringify(m));
-  check('v1.4.4 police 125% sans débordement, cibles ≥44px, outils ≤215, libellés visibles',
-    m.overflow<=0&&m.minTarget>=44&&m.tools<=215
+  check('v1.4.5 police 125% sans débordement, cibles ≥44px, outils ≤230, libellés visibles',
+    m.overflow<=0&&m.minTarget>=44&&m.tools<=230
     &&m.labels.every(l=>l.w>0)&&m.names.every(n=>n.w>0),JSON.stringify(m));
   await page.evaluate(()=>{document.documentElement.style.fontSize='';});
-  // sommaire présent : 5e bouton en rangée fine pleine largeur
+  // v1.4.5 : bouton Sommaire toujours visible, intégré à la rangée
   await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
-  await page.evaluate(()=>{document.querySelector('#btn-outline').hidden=false;});
   await sleep(150); m=await measure();
-  const outlineH=await page.$eval('#btn-outline',e=>Math.round(e.getBoundingClientRect().height));
-  check('v1.4.4 sommaire en rangée fine (44px), outils ≤245, libellés visibles',
-    outlineH===44&&m.tools<=245&&m.overflow<=0
-    &&m.labels.every(l=>l.w>0),`${outlineH}/${m.tools}`);
-  await page.evaluate(()=>{document.querySelector('#btn-outline').hidden=true;});
+  const outlineBtn=await page.$eval('#btn-outline',e=>({hidden:e.hidden,
+    text:e.textContent.trim(),h:Math.round(e.getBoundingClientRect().height),
+    w:Math.round(e.getBoundingClientRect().width)}));
+  check('v1.4.5 bouton Sommaire visible sans outline, libellé texte, cible ≥44px',
+    !outlineBtn.hidden&&outlineBtn.text.includes('Sommaire')
+    &&outlineBtn.h>=44&&outlineBtn.w>0&&m.tools<=200&&m.overflow<=0
+    &&m.labels.every(l=>l.w>0),JSON.stringify(outlineBtn)+'/'+m.tools);
   // ordinateur : libellés et noms de thèmes visibles aussi
   await page.setViewport({width:1280,height:800});
   await sleep(400);
@@ -1053,6 +1054,95 @@ const idbDocs=(page)=>page.evaluate(()=>new Promise((res,rej)=>{
   check('contexte12 zéro erreur console',errors.length===0,errors.join('|'));
   await ctx.close();
 }
+
+// ===== Contexte 13 : bouton Sommaire toujours visible v1.4.5 =====
+{
+  const ctx=await browser.createBrowserContext(); const {page,errors}=await newPage(ctx);
+  await page.goto(BASE,{waitUntil:'networkidle0'});
+  const input=await page.$('#file-input');
+  await input.uploadFile('tests/fixtures/livre-a.pdf','tests/fixtures/sommaire.pdf',
+    'tests/fixtures/livre.txt','tests/fixtures/livre.md',
+    'tests/fixtures/images/page-1.png','tests/fixtures/images/page-2.png');
+  await page.waitForFunction(()=>document.querySelectorAll('.doc-card').length===5);
+  const openByBadge=async(badge,titlePart)=>{
+    await page.evaluate((badge,titlePart)=>{
+      const card=[...document.querySelectorAll('.doc-card')].find(e=>
+        e.querySelector('.format-badge')?.textContent===badge
+        &&(!titlePart||e.textContent.includes(titlePart)));
+      card.querySelector('[data-action="resume"]').click();
+    },badge,titlePart);
+    await page.waitForFunction(()=>!document.querySelector('#view-reader').hidden);
+    await sleep(1400);
+  };
+  const outlineState=()=>page.$eval('#btn-outline',e=>({hidden:e.hidden,
+    text:e.textContent.trim(),h:Math.round(e.getBoundingClientRect().height)}));
+  const clickOutline=async()=>{ await page.click('#btn-outline'); await sleep(900);
+    return page.evaluate(()=>({open:document.querySelector('#dialog-reference').open,
+      title:document.querySelector('#reference-title').textContent,
+      list:document.querySelector('#reference-list').innerText,
+      items:document.querySelectorAll('.reference-item').length,
+      bookmarksBtn:!document.querySelector('#btn-reference-bookmarks').hidden})); };
+  const closeDialog=async()=>{ await page.click('#btn-reference-close'); await sleep(300); };
+  const backLibrary=async()=>{ await page.click('#btn-back-library'); await sleep(600); };
+
+  // PDF sans sommaire intégré (cas du Tafseer d'Issiaka)
+  await openByBadge('PDF','livre a');
+  let st=await outlineState();
+  check('v1.4.5 Sommaire visible sur PDF sans outline',
+    !st.hidden&&st.text.includes('Sommaire')&&st.h>=44,JSON.stringify(st));
+  let dlg=await clickOutline();
+  check('v1.4.5 message clair sans sommaire intégré',
+    dlg.open&&dlg.list.includes('ne contient pas de sommaire intégré')
+    &&dlg.list.includes('signets peuvent te servir de sommaire personnel'),
+    JSON.stringify(dlg));
+  check('v1.4.5 accès direct aux signets proposé', dlg.bookmarksBtn);
+  await page.click('#btn-reference-bookmarks'); await sleep(500);
+  dlg=await page.evaluate(()=>({title:document.querySelector('#reference-title').textContent,
+    list:document.querySelector('#reference-list').innerText}));
+  check('v1.4.5 Voir mes signets ouvre la liste des signets',
+    dlg.title.includes('Signets'),JSON.stringify(dlg));
+  await closeDialog(); await backLibrary();
+
+  // Images de pages : pas de sommaire, même message
+  await openByBadge('Images');
+  st=await outlineState();
+  check('v1.4.5 Sommaire visible sur images', !st.hidden&&st.h>=44,JSON.stringify(st));
+  dlg=await clickOutline();
+  check('v1.4.5 message sans sommaire sur images',
+    dlg.list.includes('ne contient pas de sommaire intégré'),JSON.stringify(dlg));
+  await closeDialog(); await backLibrary();
+
+  // TXT sans titres : pas de sommaire, même message
+  await openByBadge('Texte');
+  st=await outlineState();
+  check('v1.4.5 Sommaire visible sur TXT', !st.hidden&&st.h>=44,JSON.stringify(st));
+  dlg=await clickOutline();
+  check('v1.4.5 message sans sommaire sur TXT',
+    dlg.list.includes('ne contient pas de sommaire intégré'),JSON.stringify(dlg));
+  await closeDialog(); await backLibrary();
+
+  // PDF avec sommaire intégré : liste cliquable et navigation
+  await openByBadge('PDF','sommaire');
+  st=await outlineState();
+  check('v1.4.5 Sommaire visible sur PDF avec outline', !st.hidden,JSON.stringify(st));
+  dlg=await clickOutline();
+  check('v1.4.5 sommaire PDF listé (2 entrées)',
+    dlg.items===2&&dlg.list.includes('Chapitre un')&&dlg.list.includes('Chapitre deux'),
+    JSON.stringify(dlg));
+  await page.$$eval('.reference-item',els=>els[1].click()); await sleep(1000);
+  check('v1.4.5 navigation sommaire PDF vers page 4',
+    await page.$eval('#goto-input',e=>e.value)==='4');
+  await backLibrary();
+
+  // Markdown avec titres : sommaire inchangé
+  await openByBadge('Markdown');
+  dlg=await clickOutline();
+  check('v1.4.5 sommaire Markdown toujours listé', dlg.items>=2,JSON.stringify(dlg));
+  await closeDialog();
+  check('contexte13 zéro erreur console',errors.length===0,errors.join('|'));
+  await ctx.close();
+}
+
 
 console.log(`\n[ciblés] ${pass} réussis, ${fail} échecs`);
 if(failures.length)console.log('Échecs:',failures.join(' ; '));

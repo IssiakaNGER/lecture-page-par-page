@@ -259,12 +259,10 @@ h3 { margin-top: 0; }
   margin-bottom: 8px;
 }
 .reference-row {
-  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px;
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px;
 }
-/* Sommaire présent : 5e bouton en rangée fine pleine largeur */
-.reference-row #btn-outline:not([hidden]) {
-  grid-column: 1 / -1; min-height: 44px;
-}
+/* v1.4.5 : bouton Sommaire toujours visible, intégré à la rangée
+   « retrouver » (5 boutons, libellés texte explicites). */
 .tool-btn {
   font: inherit; min-width: 0;
   border: 1px solid var(--border); background: var(--cream);
@@ -332,7 +330,7 @@ h3 { margin-top: 0; }
 .page-scroll {
   overflow: auto;
   /* v1.4.4 : chrome compacté, la page visible grandit d'autant */
-  max-height: max(240px, calc(100dvh - 496px));
+  max-height: max(240px, calc(100dvh - 506px)); /* v1.4.5 : +10px d'outils (5 boutons) compensés */
   min-height: 240px;
   -webkit-overflow-scrolling: touch;
   text-align: center;

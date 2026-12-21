@@ -1,6 +1,6 @@
 import sys, os
 os.makedirs('tests/fixtures', exist_ok=True)
-def pdf(path, title, pages, marker):
+def pdf(path, title, pages, marker, outline=None):
     objs=[]
     def obj(s):
         objs.append(s.encode() if isinstance(s,str) else s); return len(objs)
@@ -19,7 +19,21 @@ def pdf(path, title, pages, marker):
         page_objs.append(pid); kids.append(f"{pid} 0 R")
     pages_id=obj(f"<< /Type /Pages /Kids [{' '.join(kids)}] /Count {pages} >>")
     objs=[o.replace(b"PAGESREF", f"{pages_id} 0".encode()) for o in objs]
-    catalog=obj(f"<< /Type /Catalog /Pages {pages_id} 0 R >>")
+    extra=""
+    if outline:
+        # Sommaire intégré (outline) : items chaînés First/Last/Next/Prev
+        item_ids=[None]*len(outline)
+        outlines_id=len(objs)+1+len(outline)
+        for i,(t,pg) in enumerate(outline):
+            parts=[f"/Title ({t})",f"/Parent {outlines_id} 0 R",
+                   f"/Dest [{page_objs[pg-1]} 0 R /XYZ null null null]"]
+            if i>0: parts.append(f"/Prev {len(objs)+i} 0 R")
+            if i<len(outline)-1: parts.append(f"/Next {len(objs)+i+2} 0 R")
+            item_ids[i]=obj("<< "+" ".join(parts)+" >>")
+        oid=obj(f"<< /Type /Outlines /First {item_ids[0]} 0 R /Last {item_ids[-1]} 0 R /Count {len(outline)} >>")
+        assert oid==outlines_id
+        extra=f" /Outlines {oid} 0 R /PageMode /UseOutlines"
+    catalog=obj(f"<< /Type /Catalog /Pages {pages_id} 0 R{extra} >>")
     out=b"%PDF-1.4\n"; offsets=[]
     for i,o in enumerate(objs,1):
         offsets.append(len(out)); out+=f"{i} 0 obj\n".encode()+o+b"\nendobj\n"
@@ -31,6 +45,8 @@ def pdf(path, title, pages, marker):
 pdf('tests/fixtures/livre-a.pdf','Tafseer Demo',12,'Alpha')
 pdf('tests/fixtures/livre-b.pdf','Tafseer Demo',12,'Beta')
 pdf('tests/fixtures/protocole.pdf','Protocole Medical',6,'Gamma')
+pdf('tests/fixtures/sommaire.pdf','Livre Avec Sommaire',6,'Delta',
+    outline=[('Chapitre un',1),('Chapitre deux',4)])
 
 # --- Fixtures arabes (v1.3.1) ---
 # Police CID Identity-H sans programme de police embarqué : la table
