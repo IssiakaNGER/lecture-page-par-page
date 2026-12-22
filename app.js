@@ -1,4 +1,4 @@
-// Lecture page par page — v1.4.10 publique, 100 % locale.
+// Lecture page par page — v1.4.11 publique, 100 % locale.
 // Les documents et la progression vivent dans IndexedDB, sur l'appareil.
 // Aucune donnée n'est envoyée sur le réseau.
 
@@ -366,7 +366,7 @@ const app = {
    4. sw.js       : CACHE_VERSION (incrémenter) + commentaire
    5. README.md   : section de la nouvelle version
    6. manifest.webmanifest : champ "version" s'il est présent */
-const APP_VERSION = 'v1.4.10';
+const APP_VERSION = 'v1.4.11';
 const MAX_PDF_BYTES = 300 * 1024 * 1024; // au-delà, le navigateur risque de refuser le stockage
 const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3];
 const zoom = () => ZOOM_STEPS[app.zoomIndex];
@@ -1286,7 +1286,7 @@ async function renderLibrary() {
                   aria-label="Supprimer ${escapeHtml(doc.title)}">🗑</button>
         </span>
       </div>
-      <p class="doc-meta"><span class="doc-meta-line"><span class="format-badge format-badge--${FORMAT_LABELS[docFormat(doc)] ? docFormat(doc) : 'document'}">${FORMAT_LABELS[docFormat(doc)] || 'Document'}</span>${finished ? '<span class="finished-badge">✓ Terminé</span>' : ''}${read} page${read > 1 ? 's' : ''} lue${read > 1 ? 's' : ''} sur ${doc.numPages} · ${percent}&nbsp;%</span><span class="doc-meta-line">${finished ? 'Toutes les pages sont lues' : `${remaining} page${remaining > 1 ? 's' : ''} restante${remaining > 1 ? 's' : ''}`}${reread ? ` · ${reread} à relire` : ''} · environ ${formatBytes(storedSizes.get(doc.id) || 0)}</span></p>
+      <p class="doc-meta"><span class="doc-meta-line"><span class="format-badge format-badge--${FORMAT_LABELS[docFormat(doc)] ? docFormat(doc) : 'document'}">${FORMAT_LABELS[docFormat(doc)] || 'Document'}</span>${finished ? '<span class="finished-badge">✓ Terminé</span>' : ''}${read} page${read > 1 ? 's' : ''} lue${read > 1 ? 's' : ''} sur ${doc.numPages} · ${percent}&nbsp;%</span><span class="doc-meta-line">${finished ? 'Toutes les pages sont lues' : `${remaining} page${remaining > 1 ? 's' : ''} restante${remaining > 1 ? 's' : ''}`}${reread ? ` · ${reread} à relire` : ''}</span><span class="doc-meta-line">Poids du document : environ ${formatBytes(storedSizes.get(doc.id) || 0)}</span></p>
       <div class="progress-track" role="progressbar" aria-valuenow="${percent}"
            aria-valuemin="0" aria-valuemax="100"
            aria-label="Progression de ${escapeHtml(doc.title)} : ${percent} %">
@@ -2236,9 +2236,11 @@ function renderMap() {
 
 let searchToken = 0;
 
-function openReferenceDialog(title, { searchMode = false } = {}) {
+function openReferenceDialog(title, { searchMode = false, bookmarkMode = false } = {}) {
   $('reference-title').textContent = title;
   $('search-form').hidden = !searchMode;
+  $('bookmark-filter-form').hidden = !bookmarkMode;
+  if (!bookmarkMode) $('bookmark-filter-input').value = '';
   $('reference-status').textContent = '';
   $('reference-list').innerHTML = '';
   $('btn-reference-bookmarks').hidden = true;
@@ -2305,17 +2307,52 @@ function renderReferenceItems(items, emptyText) {
   }
 }
 
-function openBookmarksList() {
-  if (!app.doc) return;
-  openReferenceDialog('📌 Signets');
-  const items = [...app.bookmarks.entries()]
+// Filtre instantané de la liste des signets, par mot-clé du nom.
+// Même normalisation que la recherche plein texte : casse et
+// accents ignorés, diacritiques arabes ignorés. Plusieurs mots =
+// tous doivent se retrouver dans le nom.
+function renderBookmarksList() {
+  const all = [...app.bookmarks.entries()]
     .sort((a, b) => a[0] - b[0])
     .map(([page, name]) => ({ title: name, meta: `page ${page}`, page }));
-  $('reference-status').textContent = items.length
-    ? `${items.length} signet${items.length > 1 ? 's' : ''} dans ce document.`
-    : '';
+  const query = $('bookmark-filter-input').value.trim();
+  const terms = normalizeForSearch(query).text.split(' ').filter(Boolean);
+  const items = terms.length
+    ? all.filter((item) => {
+        const name = normalizeForSearch(item.title).text;
+        return terms.every((term) => name.includes(term));
+      })
+    : all;
+  $('btn-bookmark-filter-clear').hidden = !query;
+  if (!all.length) {
+    $('reference-status').textContent = '';
+    renderReferenceItems([],
+      'Aucun signet pour l\'instant. Ouvre une page importante, puis utilise « 📌 Ajouter un signet » pour la retrouver en un geste.');
+    return;
+  }
+  $('reference-status').textContent = terms.length
+    ? `${items.length} signet${items.length > 1 ? 's' : ''} sur ${all.length} `
+      + `correspond${items.length > 1 ? 'ent' : ''} à « ${query} ».`
+    : `${all.length} signet${all.length > 1 ? 's' : ''} dans ce document.`;
   renderReferenceItems(items,
-    'Aucun signet pour l\'instant. Ouvre une page importante, puis utilise « 📌 Ajouter un signet » pour la retrouver en un geste.');
+    `Aucun signet ne correspond à « ${query} ». Essaie un autre mot-clé, `
+    + 'ou efface la recherche pour voir tous les signets.');
+}
+
+function openBookmarksList() {
+  if (!app.doc) return;
+  $('bookmark-filter-input').value = '';
+  openReferenceDialog('📌 Signets', { bookmarkMode: true });
+  renderBookmarksList();
+  // Avec beaucoup de signets, le champ est l'outil principal :
+  // focus direct. Avec quelques signets, ne pas ouvrir le clavier :
+  // showModal focaliserait le champ (premier élément focalisable),
+  // on déplace donc le focus sur « Fermer ».
+  if (app.bookmarks.size > 8) {
+    setTimeout(() => $('bookmark-filter-input').focus(), 50);
+  } else {
+    setTimeout(() => $('btn-reference-close').focus(), 50);
+  }
 }
 
 function openRereadList() {
@@ -3964,6 +4001,15 @@ function bindEvents() {
   $('btn-reread-list').addEventListener('click', openRereadList);
   $('btn-outline').addEventListener('click', openOutlineList);
   $('btn-reference-bookmarks').addEventListener('click', openBookmarksList);
+  $('bookmark-filter-form').addEventListener('submit', (event) => {
+    event.preventDefault();
+  });
+  $('bookmark-filter-input').addEventListener('input', renderBookmarksList);
+  $('btn-bookmark-filter-clear').addEventListener('click', () => {
+    $('bookmark-filter-input').value = '';
+    renderBookmarksList();
+    $('bookmark-filter-input').focus();
+  });
   $('btn-reference-close').addEventListener('click', () => {
     $('dialog-reference').close();
   });

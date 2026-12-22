@@ -1802,10 +1802,12 @@ const idbDocs=(page)=>page.evaluate(()=>new Promise((res,rej)=>{
           display:getComputedStyle(e).display}))})),
     }));
     console.log(`lignes v1.4.10 ${cfg.w}/${cfg.font}:`,JSON.stringify(m));
-    check(`v1.4.10 métadonnées en 2 lignes ${cfg.w}px police ${cfg.font}`,
+    check(`v1.4.11 métadonnées en 3 lignes ${cfg.w}px police ${cfg.font}`,
       m.overflow<=0&&m.cards.length===2&&m.cards.every(c=>
-        c.lines.length===2&&c.lines.every(l=>l.display==='block')
-        &&c.lines[1].top>c.lines[0].top)
+        c.lines.length===3&&c.lines.every(l=>l.display==='block')
+        &&c.lines[1].top>c.lines[0].top&&c.lines[2].top>c.lines[1].top
+        &&c.lines[2].text.startsWith('Poids du document : environ ')
+        &&!c.lines[1].text.includes('environ'))
       &&m.cards[0].lines[0].text.includes('11 pages lues sur 12')
       &&m.cards[0].lines[1].text.includes('1 page restante')
       &&m.cards[1].lines[0].text.includes('✓ Terminé')
@@ -1817,7 +1819,7 @@ const idbDocs=(page)=>page.evaluate(()=>new Promise((res,rej)=>{
     await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
     await page.click(`#view-library [data-theme-choice="${theme}"]`); await sleep(250);
     const ok=await page.evaluate(()=>
-      document.querySelectorAll('.doc-meta-line').length===4
+      document.querySelectorAll('.doc-meta-line').length===6
       &&document.querySelectorAll('.storage-line').length===3
       &&document.documentElement.scrollWidth<=innerWidth);
     check(`v1.4.10 lignes présentes thème ${theme}`,ok,'');
@@ -1826,6 +1828,295 @@ const idbDocs=(page)=>page.evaluate(()=>new Promise((res,rej)=>{
   await ctx.close();
 }
 
+
+// ===== Contexte 19 : retrouver un signet v1.4.11 =====
+// Recherche par mot-clé dans la liste des signets (60 signets,
+// accents, arabe vocalisé, multi-mots, aucun résultat, effacement,
+// saut, renommage/suppression) + poids du document sur sa ligne.
+{
+  const ctx=await browser.createBrowserContext(); const {page,errors}=await newPage(ctx);
+  // Gros texte dérivé : ~70 pages de lecture, pour 60 signets réels.
+  const words=[]; for(let i=0;i<32000;i++)words.push('mot'+(i%97));
+  fs.writeFileSync('tests/fixtures/gros-texte.txt',
+    'Gros livre de démonstration\n\n'+words.join(' '));
+  await page.goto(BASE,{waitUntil:'networkidle0'});
+  const input=await page.$('#file-input');
+  await input.uploadFile('tests/fixtures/gros-texte.txt','tests/fixtures/protocole.pdf');
+  await page.waitForFunction(()=>document.querySelectorAll('.doc-card').length===2,{timeout:30000});
+  // Poids sur sa propre ligne, libellé explicite (bibliothèque).
+  const weight=await page.evaluate(()=>[...document.querySelectorAll('.doc-card')]
+    .map(c=>[...c.querySelectorAll('.doc-meta-line')]
+      .map(e=>e.textContent.replace(/\s+/g,' ').trim())));
+  console.log('lignes carte v1.4.11:',JSON.stringify(weight));
+  check('v1.4.11 poids du document sur sa propre ligne libellée',
+    weight.every(lines=>lines.length===3
+      &&lines[2].startsWith('Poids du document : environ ')
+      &&!lines[1].includes('environ')),
+    JSON.stringify(weight));
+  let data=await idbDocs(page);
+  const big=data.docs.find(d=>d.numPages>=60);
+  check('v1.4.11 fixture gros texte >= 60 pages',!!big,JSON.stringify(data.docs));
+  const names={1:'Jabari — le déterminisme théologique',
+    2:'Qadari — libre arbitre et responsabilité',
+    3:"Argument sur l'inimitabilité du Qur'an (i'jâz)",
+    4:'Kharijites et mutazilites views',
+    5:'بِسْمِ ٱللَّهِ — la Basmala commentée',
+    6:'Élévation du cœur et purification (tazkiya)',
+    10:'Protocole de dosage',20:"Protocole d'urgence",
+    30:'Ancien protocole archivé'};
+  await page.evaluate((docId,names)=>new Promise((res,rej)=>{
+    const r=indexedDB.open('lecture-page-par-page');
+    r.onsuccess=()=>{const db=r.result;
+      const tx=db.transaction('bookmarks','readwrite');
+      for(let pg=1;pg<=60;pg++)
+        tx.objectStore('bookmarks').put({docId,page:pg,
+          name:names[pg]||('Chapitre '+pg+' — thème de lecture numéro '+pg
+            +' avec un nom assez long pour tester les retours à la ligne')});
+      tx.oncomplete=res;tx.onerror=()=>rej(tx.error);};
+    r.onerror=()=>rej(r.error);}),big.id,names);
+  await page.reload({waitUntil:'networkidle0'}); await sleep(500);
+  // Ouvrir le gros livre (première carte = récemment importé en haut
+  // ou retrouver par titre) puis la liste des signets.
+  await page.evaluate(()=>{const cards=[...document.querySelectorAll('.doc-card')];
+    const card=cards.find(c=>c.textContent.includes('72 pages restantes'))
+      ||cards[cards.length-1];
+    card.querySelector('[data-action="resume"]').click();});
+  await page.waitForFunction(()=>!document.querySelector('#view-reader').hidden);
+  await sleep(600);
+  await page.click('#btn-bookmarks'); await sleep(400);
+  const listState=()=>page.evaluate(()=>({
+    formHidden:document.querySelector('#bookmark-filter-form').hidden,
+    label:document.querySelector('label[for="bookmark-filter-input"]').textContent,
+    status:document.querySelector('#reference-status').textContent,
+    items:[...document.querySelectorAll('#reference-list .reference-item')]
+      .map(e=>e.textContent.replace(/\s+/g,' ').trim()),
+    empty:document.querySelector('#reference-list .reference-empty')?.textContent||'',
+    clearHidden:document.querySelector('#btn-bookmark-filter-clear').hidden,
+    focused:document.activeElement.id,
+  }));
+  let st=await listState();
+  check('v1.4.11 liste 60 signets + champ libellé + focus (beaucoup de signets)',
+    !st.formHidden&&st.label==='Rechercher dans les signets'
+    &&st.items.length===60&&st.status.includes('60 signets dans ce document')
+    &&st.clearHidden&&st.focused==='bookmark-filter-input',
+    JSON.stringify({n:st.items.length,status:st.status,focused:st.focused}));
+  const typeFilter=async(q)=>{await page.evaluate(()=>{const i=document
+    .querySelector('#bookmark-filter-input');i.value='';
+    i.dispatchEvent(new Event('input',{bubbles:true}));});
+    await page.type('#bookmark-filter-input',q); await sleep(250);
+    return listState();};
+  st=await typeFilter('inimitabilite');
+  check('v1.4.11 filtre sans accent trouve « inimitabilité » (1/60)',
+    st.items.length===1&&st.items[0].includes('inimitabilité')
+    &&st.status.includes('1 signet sur 60 correspond')
+    &&!st.clearHidden,JSON.stringify(st));
+  st=await typeFilter('QADARI');
+  check('v1.4.11 filtre insensible à la casse (QADARI)',
+    st.items.length===1&&st.items[0].includes('Qadari'),JSON.stringify(st.items));
+  st=await typeFilter('بسم');
+  check('v1.4.11 filtre arabe sans diacritiques trouve la Basmala vocalisée',
+    st.items.length===1&&st.items[0].includes('Basmala'),JSON.stringify(st.items));
+  st=await typeFilter('protocole');
+  check('v1.4.11 filtre protocole : 3 résultats + compteur en toutes lettres',
+    st.items.length===3
+    &&st.status.includes('3 signets sur 60 correspondent à « protocole »'),
+    JSON.stringify({n:st.items.length,status:st.status}));
+  st=await typeFilter('protocole urgence');
+  check('v1.4.11 filtre multi-mots (tous les mots requis)',
+    st.items.length===1&&st.items[0].includes("Protocole d'urgence"),
+    JSON.stringify(st.items));
+  st=await typeFilter('xyzzy-introuvable');
+  check('v1.4.11 aucun résultat : message clair + compteur 0',
+    st.items.length===0&&st.empty.includes('Aucun signet ne correspond')
+    &&st.status.includes('0 signet sur 60 correspond'),
+    JSON.stringify({empty:st.empty,status:st.status}));
+  await page.click('#btn-bookmark-filter-clear'); await sleep(300);
+  st=await listState();
+  check('v1.4.11 effacement facile : retour aux 60 signets',
+    st.items.length===60&&st.status.includes('60 signets dans ce document')
+    &&st.clearHidden&&st.focused==='bookmark-filter-input',
+    JSON.stringify({n:st.items.length,focused:st.focused}));
+  // Saut à la page depuis un résultat filtré.
+  st=await typeFilter('inimitabilite');
+  await page.click('#reference-list .reference-item'); await sleep(700);
+  const jumped=await page.evaluate(()=>({
+    dialogOpen:document.querySelector('#dialog-reference').open,
+    page:document.querySelector('#goto-input').value,
+    indicator:document.querySelector('#bookmark-indicator').textContent}));
+  check('v1.4.11 saut depuis un résultat filtré (page 3, signet affiché)',
+    !jumped.dialogOpen&&jumped.page==='3'
+    &&jumped.indicator.includes('inimitabilité'),JSON.stringify(jumped));
+  // Renommage toujours fonctionnel, puis retrouvable par le nouveau nom.
+  await page.click('#btn-bookmark-page'); await sleep(400);
+  await page.evaluate(()=>{document.querySelector('#bookmark-name').value='';});
+  await page.type('#bookmark-name',"I'jâz renommé pour le test");
+  await page.$$eval('#dialog-bookmark button',
+    els=>els.find(b=>b.value==='save').click());
+  await sleep(500);
+  await page.click('#btn-bookmarks'); await sleep(400);
+  st=await typeFilter('renomme');
+  check('v1.4.11 signet renommé retrouvable par son nouveau nom',
+    st.items.length===1&&st.items[0].includes('renommé'),JSON.stringify(st.items));
+  await page.evaluate(()=>document.querySelector('#dialog-reference').close());
+  // Suppression toujours fonctionnelle (page 3, signet renommé).
+  await page.click('#btn-bookmark-page'); await sleep(400);
+  await page.click('#btn-bookmark-delete'); await sleep(600);
+  await page.click('#btn-bookmarks'); await sleep(400);
+  st=await listState();
+  check('v1.4.11 suppression fonctionnelle (59 signets restants)',
+    st.items.length===59&&st.status.includes('59 signets'),JSON.stringify(st.status));
+  // Géométrie du filtre : 320/360/390, police 125 %, ordinateur, thèmes.
+  // Requête en cours pour que « Effacer » soit visible et mesurable.
+  st=await typeFilter('chapitre');
+  for(const cfg of [{w:390,h:844,font:16},{w:360,h:800,font:16},
+      {w:320,h:700,font:16},{w:360,h:800,font:20}]){
+    await page.setViewport(cfg.w>900?{width:cfg.w,height:cfg.h}
+      :{width:cfg.w,height:cfg.h,isMobile:true,hasTouch:true});
+    await page.evaluate((f)=>{document.documentElement.style.fontSize=f+'px';},cfg.font);
+    await sleep(350);
+    const m=await page.evaluate(()=>{
+      const input=document.querySelector('#bookmark-filter-input');
+      const clear=document.querySelector('#btn-bookmark-filter-clear');
+      const dlg=document.querySelector('#dialog-reference');
+      return {overflow:document.documentElement.scrollWidth-innerWidth,
+        dlgOverflow:dlg.scrollWidth-dlg.clientWidth,
+        inputTop:input.getBoundingClientRect().top,
+        clearTop:clear.getBoundingClientRect().top,
+        clearH:clear.getBoundingClientRect().height,
+        inputH:input.getBoundingClientRect().height,
+        formHidden:document.querySelector('#bookmark-filter-form').hidden};});
+    console.log(`filtre signets v1.4.11 ${cfg.w}/${cfg.font}:`,JSON.stringify(m));
+    check(`v1.4.11 filtre en une rangée sans débordement ${cfg.w}px police ${cfg.font}`,
+      !m.formHidden&&m.overflow<=0&&m.dlgOverflow<=1
+      &&Math.abs(m.inputTop-m.clearTop)<=2&&m.clearH>=44&&m.inputH>=44,
+      JSON.stringify(m));
+  }
+  await page.evaluate(()=>{document.documentElement.style.fontSize='';});
+  await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
+  await sleep(300);
+  for(const theme of ['sepia','night','light']){
+    await page.evaluate((t)=>{document.querySelector(
+      `#view-reader [data-theme-choice="${t}"]`)?.click()
+      ||document.querySelector(`[data-theme-choice="${t}"]`)?.click();},theme);
+    await sleep(300);
+    const ok=await page.evaluate(()=>
+      !document.querySelector('#bookmark-filter-form').hidden
+      &&document.documentElement.scrollWidth<=innerWidth);
+    check(`v1.4.11 filtre présent thème ${theme}`,ok,'');
+  }
+  // Ordinateur : le changement d'émulation peut recharger la page ;
+  // rouvrir le livre et la liste si besoin, puis mesurer.
+  await page.setViewport({width:1440,height:900}); await sleep(600);
+  const deskState=await page.evaluate(()=>({
+    reader:!document.querySelector('#view-reader').hidden,
+    dialog:document.querySelector('#dialog-reference').open}));
+  if(!deskState.reader){
+    await page.evaluate(()=>{const cards=[...document.querySelectorAll('.doc-card')];
+      const card=cards.find(c=>c.textContent.includes('72 pages restantes'))
+        ||cards[cards.length-1];
+      card.querySelector('[data-action="resume"]').click();});
+    await page.waitForFunction(()=>!document.querySelector('#view-reader').hidden);
+    await sleep(700);
+  }
+  if(!(await page.evaluate(()=>document.querySelector('#dialog-reference').open))){
+    await page.click('#btn-bookmarks'); await sleep(400);
+    st=await typeFilter('chapitre');
+  }
+  const desk=await page.evaluate(()=>{
+    const input=document.querySelector('#bookmark-filter-input');
+    const clear=document.querySelector('#btn-bookmark-filter-clear');
+    const dlg=document.querySelector('#dialog-reference');
+    return {overflow:document.documentElement.scrollWidth-innerWidth,
+      dlgOverflow:dlg.scrollWidth-dlg.clientWidth,
+      inputTop:input.getBoundingClientRect().top,
+      clearTop:clear.getBoundingClientRect().top,
+      clearH:clear.getBoundingClientRect().height,
+      inputH:input.getBoundingClientRect().height,
+      formHidden:document.querySelector('#bookmark-filter-form').hidden};});
+  console.log('filtre signets v1.4.11 1440/16:',JSON.stringify(desk));
+  check('v1.4.11 filtre en une rangée sans débordement 1440px police 16',
+    !desk.formHidden&&desk.overflow<=0&&desk.dlgOverflow<=1
+    &&Math.abs(desk.inputTop-desk.clearTop)<=2&&desk.clearH>=44&&desk.inputH>=44,
+    JSON.stringify(desk));
+  await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
+  await sleep(500);
+  if(!(await page.evaluate(()=>!document.querySelector('#view-reader').hidden))){
+    await page.evaluate(()=>{const cards=[...document.querySelectorAll('.doc-card')];
+      const card=cards.find(c=>c.textContent.includes('72 pages restantes'))
+        ||cards[cards.length-1];
+      card.querySelector('[data-action="resume"]').click();});
+    await page.waitForFunction(()=>!document.querySelector('#view-reader').hidden);
+    await sleep(700);
+  }
+  // Les autres listes masquent le filtre des signets.
+  await page.evaluate(()=>{const d=document.querySelector('#dialog-reference');
+    if(d.open)d.close();});
+  await page.click('#btn-reread-list'); await sleep(400);
+  st=await listState();
+  check('v1.4.11 liste « à relire » : filtre signets masqué',st.formHidden,'');
+  await page.evaluate(()=>document.querySelector('#dialog-reference').close());
+  await page.click('#btn-search'); await sleep(600);
+  st=await listState();
+  check('v1.4.11 recherche document : filtre signets masqué',st.formHidden,'');
+  await page.evaluate(()=>document.querySelector('#dialog-reference').close());
+  // Entrée depuis la carte du livre.
+  await page.click('#btn-open-map'); await sleep(600);
+  await page.click('#btn-map-bookmarks'); await sleep(400);
+  st=await listState();
+  check('v1.4.11 signets depuis la carte : filtre présent, 59 signets',
+    !st.formHidden&&st.items.length===59,JSON.stringify(st.items.length));
+  await page.evaluate(()=>document.querySelector('#dialog-reference').close());
+  // Liste courte (4 signets) et état vide : protocole.pdf.
+  await page.click('#btn-map-back'); await sleep(500);
+  await page.click('#btn-back-library'); await sleep(600);
+  await page.evaluate(()=>{const cards=[...document.querySelectorAll('.doc-card')];
+    const card=cards.find(c=>c.querySelector('h3').textContent
+      .toLowerCase().includes('protocole'))||cards[cards.length-1];
+    card.querySelector('[data-action="resume"]').click();});
+  await page.waitForFunction(()=>!document.querySelector('#view-reader').hidden);
+  await sleep(800);
+  await page.click('#btn-bookmarks'); await sleep(400);
+  st=await listState();
+  check('v1.4.11 état vide inchangé (aucun signet, message d\'aide)',
+    st.items.length===0&&st.empty.includes('Aucun signet pour l\'instant')
+    &&!st.formHidden,JSON.stringify(st.empty));
+  st=await typeFilter('dosage');
+  check('v1.4.11 état vide + frappe : message d\'aide conservé',
+    st.items.length===0&&st.empty.includes('Aucun signet pour l\'instant'),
+    JSON.stringify(st.empty));
+  await page.evaluate(()=>document.querySelector('#dialog-reference').close());
+  data=await idbDocs(page);
+  const proto=data.docs.find(d=>d.id!==big.id);
+  await page.evaluate((docId)=>new Promise((res,rej)=>{
+    const r=indexedDB.open('lecture-page-par-page');
+    r.onsuccess=()=>{const db=r.result;
+      const tx=db.transaction('bookmarks','readwrite');
+      const names=['Dosage adulte','Conduite à tenir','Surveillance','Sortie'];
+      names.forEach((name,i)=>tx.objectStore('bookmarks')
+        .put({docId,page:i+1,name}));
+      tx.oncomplete=res;tx.onerror=()=>rej(tx.error);};
+    r.onerror=()=>rej(r.error);}),proto.id);
+  // Rouvrir le document pour recharger ses signets en mémoire.
+  await page.click('#btn-back-library'); await sleep(600);
+  await page.evaluate(()=>{const cards=[...document.querySelectorAll('.doc-card')];
+    const card=cards.find(c=>c.querySelector('h3').textContent
+      .toLowerCase().includes('protocole'))||cards[cards.length-1];
+    card.querySelector('[data-action="resume"]').click();});
+  await page.waitForFunction(()=>!document.querySelector('#view-reader').hidden);
+  await sleep(800);
+  await page.click('#btn-bookmarks'); await sleep(500);
+  st=await listState();
+  check('v1.4.11 liste courte (4 signets) sans focus forcé',
+    st.items.length===4&&st.status.includes('4 signets dans ce document')
+    &&st.focused!=='bookmark-filter-input',
+    JSON.stringify({n:st.items.length,focused:st.focused}));
+  st=await typeFilter('conduite');
+  check('v1.4.11 liste courte filtrable (1/4)',
+    st.items.length===1&&st.items[0].includes('Conduite à tenir'),
+    JSON.stringify(st.items));
+  check('contexte19 zéro erreur console',errors.length===0,errors.join('|'));
+  await ctx.close();
+}
 
 console.log(`\n[ciblés] ${pass} réussis, ${fail} échecs`);
 if(failures.length)console.log('Échecs:',failures.join(' ; '));

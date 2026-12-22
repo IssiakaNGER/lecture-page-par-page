@@ -32,7 +32,8 @@ la marques comme **lue**, et l'application te ramène toujours à la
 - **Carte du livre** : toutes les pages en grille colorée
   (lues / à relire / à lire), accès direct à chaque page.
 - **Documents de référence** : signets nommés (« Dosage »,
-  « Conduite à tenir »…), recherche plein texte 100 % locale
+  « Conduite à tenir »…) avec recherche par mot-clé dans la liste
+  des signets, recherche plein texte 100 % locale
   (insensible aux accents et à la casse, index en mémoire seulement),
   liste des pages « à relire » et bouton **Sommaire** toujours
   visible — pour retrouver un protocole ou un manuel en quelques
@@ -48,6 +49,17 @@ la marques comme **lue**, et l'application te ramène toujours à la
   sur l'appareil.
 - **Hors ligne complet** après la première visite, **aucun compte**,
   aucune publicité, aucun suivi.
+
+## Retrouver un signet v1.4.11
+
+- **Recherche dans les signets** : un champ « Rechercher dans les
+  signets » filtre la liste instantanément par mot-clé du nom,
+  insensible à la casse et aux accents (diacritiques arabes
+  ignorés), avec compteur de résultats et effacement facile —
+  utile quand les signets se comptent par dizaines.
+- **Poids du document sur sa propre ligne** dans la bibliothèque,
+  avec libellé explicite, pour ne plus le confondre avec le poids
+  des pages restantes.
 
 ## Informations en lignes claires v1.4.10
 

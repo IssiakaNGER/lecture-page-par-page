@@ -592,7 +592,11 @@ dialog input[type="number"] {
 #dialog-reference { width:min(94vw,560px); max-height:88dvh; }
 .reference-dialog { display:flex; flex-direction:column; max-height:calc(88dvh - 44px); }
 .reference-dialog h3 { margin-bottom:10px; }
-#search-form label { font-weight:600; }
+#search-form label, #bookmark-filter-form label { font-weight:600; }
+#bookmark-filter-form { margin-bottom:4px; }
+/* Le filtre des signets reste en une rangée, même sur petit écran :
+   le champ prend la place, « Effacer » garde sa largeur. */
+.bookmark-filter-row .btn { width:auto; flex:none; min-height:50px; }
 .search-row { display:flex; gap:8px; margin-top:8px; }
 .search-row input { flex:1; min-width:0; font:inherit; padding:13px 14px; min-height:50px; border:1.5px solid var(--border); border-radius:999px; background:var(--card); color:var(--ink); }
 .search-row input:focus { outline:2px solid var(--green); border-color:var(--green); }
@@ -611,6 +615,8 @@ dialog input[type="number"] {
   .session-segmented .chip { padding:8px 9px; }
   .search-row { flex-direction:column; }
   .search-row .btn { width:100%; }
+  .bookmark-filter-row { flex-direction:row; }
+  .bookmark-filter-row .btn { width:auto; }
   .map-summary .btn { margin-left:0; }
 }
 
