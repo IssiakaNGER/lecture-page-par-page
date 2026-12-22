@@ -1561,6 +1561,169 @@ const idbDocs=(page)=>page.evaluate(()=>new Promise((res,rej)=>{
 }
 
 
+// ===== Contexte 17 : petits arrangements v1.4.9 =====
+// Prompt de mise à jour mobile compact (+ toast générique),
+// pages restantes / badge Terminé, rappel de sauvegarde par
+// avancement (seuil 25, réarmé par l'export, anciens sans
+// compteur sans faux rappel). Ordre bibliothèque inchangé.
+{
+  const ctx=await browser.createBrowserContext(); const {page,errors}=await newPage(ctx);
+  await page.goto(BASE,{waitUntil:'networkidle0'});
+  const input=await page.$('#file-input');
+  await input.uploadFile('tests/fixtures/livre-a.pdf',
+    'tests/fixtures/images/page-1.png','tests/fixtures/images/page-2.png',
+    'tests/fixtures/images/page-10.png','tests/fixtures/livre.txt');
+  await page.waitForFunction(()=>document.querySelectorAll('.doc-card').length===3,{timeout:30000});
+  // Forme réelle : Tafseer 11/12 (1 page restante), images 3/3
+  // terminé, texte 0/9. Ordre historique figé.
+  await page.evaluate(()=>new Promise((res,rej)=>{
+    const r=indexedDB.open('lecture-page-par-page');
+    r.onsuccess=()=>{const db=r.result;
+      const tx=db.transaction(['documents','docMeta','pageStates'],'readwrite');
+      const names={pdf:'Tafseer As Sadi Volume 1 Juz 1 3',images:'Pages photographiées',txt:'Notes de cours très longues pour vérifier les petits écrans'};
+      const order={pdf:3000,images:2000,txt:1000};
+      tx.objectStore('documents').getAll().onsuccess=e=>{
+        for(const d of e.target.result){
+          const f=d.format||'pdf';
+          d.title=names[f]; d.addedAt=order[f]; d.lastOpenedAt=order[f];
+          tx.objectStore('documents').put(d);
+          tx.objectStore('docMeta').delete(d.id);
+          const readCount=f==='pdf'?11:(f==='images'?d.numPages:0);
+          for(let pg=1;pg<=readCount;pg++)
+            tx.objectStore('pageStates').put({docId:d.id,page:pg,state:'read'});
+        }};
+      tx.oncomplete=res;tx.onerror=()=>rej(tx.error);};
+    r.onerror=()=>rej(r.error);}));
+  await page.reload({waitUntil:'networkidle0'}); await sleep(1000);
+  const cards=await page.$$eval('.doc-card',els=>els.map(e=>({
+    title:e.querySelector('h3').textContent,
+    meta:e.querySelector('.doc-meta').textContent.replace(/\s+/g,' ').trim(),
+    finished:e.querySelector('.finished-badge')?.textContent.trim()||null,
+    resume:e.querySelector('[data-action="resume"]').textContent.trim(),
+  })));
+  console.log('bibliothèque v1.4.9:',JSON.stringify(cards));
+  check('v1.4.9 ordre inchangé + 1 page restante (singulier)',
+    cards[0].title.startsWith('Tafseer')&&cards[0].meta.includes('11 pages lues sur 12')
+    &&cards[0].meta.includes('1 page restante')&&!cards[0].meta.includes('restantes')
+    &&cards[0].finished===null,JSON.stringify(cards));
+  check('v1.4.9 badge Terminé en toutes lettres + Relire conservé',
+    cards[1].finished==='✓ Terminé'&&cards[1].meta.includes('100 %')
+    &&!cards[1].meta.includes('restante')
+    &&cards[1].resume.includes('Relire depuis le début'),JSON.stringify(cards[1]));
+  check('v1.4.9 pages restantes pluriel (9)',
+    cards[2].meta.includes('9 pages restantes'),JSON.stringify(cards[2]));
+  // Rappel sauvegarde : ancien utilisateur sans compteur = pas
+  // de faux rappel ; seuil 25 ; export réarme.
+  await page.evaluate(()=>{
+    localStorage.setItem('lppp-last-backup-at',String(Date.now()-2*24*3600*1000));
+    localStorage.removeItem('lppp-last-backup-progress');});
+  await page.reload({waitUntil:'networkidle0'}); await sleep(800);
+  let card=await page.$eval('#backup-last',e=>e.textContent);
+  check('v1.4.9 ancien sans compteur : aucun faux rappel',
+    card.includes('✓ Dernière sauvegarde')&&!card.includes('bien avancé'),card);
+  // 14 pages marquées au total : compteur 14-24 <0 impossible,
+  // on simule l'avancement en abaissant le compteur exporté.
+  await page.evaluate(()=>localStorage.setItem('lppp-last-backup-progress','0'));
+  await page.reload({waitUntil:'networkidle0'}); await sleep(800);
+  card=await page.$eval('#backup-last',e=>e.textContent);
+  check('v1.4.9 avancement 14 < seuil 25 : pas de rappel',
+    !card.includes('bien avancé'),card);
+  await page.evaluate(()=>new Promise((res,rej)=>{
+    const r=indexedDB.open('lecture-page-par-page');
+    r.onsuccess=()=>{const db=r.result;
+      const tx=db.transaction(['documents','pageStates','bookmarks'],'readwrite');
+      tx.objectStore('documents').getAll().onsuccess=e=>{
+        const doc=e.target.result.find(d=>(d.format||'pdf')==='txt');
+        for(let pg=1;pg<=9;pg++)
+          tx.objectStore('pageStates').put({docId:doc.id,page:pg,state:'read'});
+        for(let pg=1;pg<=2;pg++)
+          tx.objectStore('bookmarks').put({docId:doc.id,page:pg,name:'Signet '+pg});
+      };
+      tx.oncomplete=res;tx.onerror=()=>rej(tx.error);};
+    r.onerror=()=>rej(r.error);}));
+  await page.reload({waitUntil:'networkidle0'}); await sleep(800);
+  card=await page.$eval('#backup-last',e=>e.textContent);
+  check('v1.4.9 avancement 25 (23 pages + 2 signets) : rappel doux',
+    card.includes('bien avancé')&&card.includes('25 pages marquées ou signets'),card);
+  const client=await page.createCDPSession();
+  fs.mkdirSync('tests/fixtures/dl-v149',{recursive:true});
+  await client.send('Page.setDownloadBehavior',
+    {behavior:'allow',downloadPath:'tests/fixtures/dl-v149'});
+  await page.click('#btn-export-backup'); await sleep(1800);
+  const rearmed=await page.evaluate(()=>({
+    key:localStorage.getItem('lppp-last-backup-progress'),
+    card:document.querySelector('#backup-last').textContent}));
+  check('v1.4.9 export réarme le compteur (25) et éteint le rappel',
+    rearmed.key==='25'&&!rearmed.card.includes('bien avancé'),
+    JSON.stringify(rearmed));
+  // Géométrie prompt + toast générique, thèmes et tailles.
+  const showToasts=()=>page.evaluate(()=>{
+    document.querySelector('#update-toast').hidden=false;
+    const t=document.querySelector('#toast');
+    t.textContent='Sauvegarde exportée. Garde-la précieusement !'; t.hidden=false;
+    t.style.setProperty('display','block','important');});
+  const measure=()=>page.evaluate(()=>{
+    const u=document.querySelector('#update-toast').getBoundingClientRect();
+    const t=document.querySelector('#toast').getBoundingClientRect();
+    const r=document.querySelector('#btn-update-reload').getBoundingClientRect();
+    const d=document.querySelector('#btn-update-dismiss').getBoundingClientRect();
+    return {uw:u.width,uh:u.height,ubottom:innerHeight-u.bottom,
+      tw:t.width,th:t.height,tbottom:innerHeight-t.bottom,
+      rw:r.width,rh:r.height,dw:d.width,dh:d.height,
+      overlap:!(t.bottom<=u.top||u.bottom<=t.top),
+      overflow:document.documentElement.scrollWidth-innerWidth,
+      text:document.querySelector('#update-toast span').textContent.trim()};});
+  for(const theme of ['light','sepia','night']){
+    await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
+    await page.click(`#view-library [data-theme-choice="${theme}"]`); await sleep(250);
+    await showToasts(); await sleep(200);
+    const m=await measure(); console.log(`prompt v1.4.9 390 ${theme}:`,JSON.stringify(m));
+    check(`v1.4.9 prompt mobile compact 390px thème ${theme}`,
+      m.uh<=68&&m.ubottom>=8&&m.ubottom<=24&&m.rh>=44&&m.dw>=44&&m.dh>=44
+      &&m.text.includes('Nouvelle version disponible')&&m.overflow<=0,
+      JSON.stringify(m));
+  }
+  for(const cfg of [{w:360,h:800,font:16},{w:320,h:700,font:16},{w:360,h:800,font:20}]){
+    await page.setViewport({width:cfg.w,height:cfg.h,isMobile:true,hasTouch:true});
+    await page.evaluate((f)=>{document.documentElement.style.fontSize=f+'px';},cfg.font);
+    await showToasts(); await sleep(250);
+    const m=await measure(); console.log(`prompt v1.4.9 ${cfg.w}/${cfg.font}:`,JSON.stringify(m));
+    check(`v1.4.9 prompt+toast ${cfg.w}px police ${cfg.font} : fins, cibles ≥44, sans chevauchement`,
+      m.uh<=(cfg.font>16?100:84)&&m.th<=92&&!m.overlap
+      &&m.rw>=44&&m.rh>=44&&m.dw>=44&&m.dh>=44&&m.overflow<=0,
+      JSON.stringify(m));
+  }
+  await page.evaluate(()=>{document.documentElement.style.fontSize='';});
+  // Bibliothèque 320px police 125 % : restantes/Terminé lisibles.
+  await page.setViewport({width:320,height:700,isMobile:true,hasTouch:true});
+  await page.evaluate(()=>{document.documentElement.style.fontSize='20px';
+    document.querySelector('#update-toast').hidden=true;
+    document.querySelector('#toast').hidden=true;});
+  await sleep(400);
+  const small=await page.evaluate(()=>({
+    overflow:document.documentElement.scrollWidth-innerWidth,
+    metas:[...document.querySelectorAll('.doc-meta')].map(e=>e.textContent.replace(/\s+/g,' ').trim()),
+    badges:[...document.querySelectorAll('.format-badge,.finished-badge')]
+      .map(e=>{const b=e.getBoundingClientRect(),c=e.closest('.doc-card').getBoundingClientRect();
+        return {text:e.textContent.trim(),inside:b.left>=c.left&&b.right<=c.right+1};}),
+  }));
+  check('v1.4.9 bibliothèque 320px police 125% sans débordement',
+    small.overflow<=0&&small.badges.every(b=>b.inside)
+    &&small.metas.some(x=>x.includes('Terminé')),
+    JSON.stringify(small));
+  await page.evaluate(()=>{document.documentElement.style.fontSize='';});
+  // Ordinateur inchangé : même prompt qu'en v1.4.8.
+  await page.setViewport({width:1440,height:900}); await sleep(400);
+  await showToasts(); await sleep(200);
+  const desk=await measure(); console.log('prompt v1.4.9 ordinateur:',JSON.stringify(desk));
+  check('v1.4.9 ordinateur prompt inchangé (h 64, bas 176)',
+    Math.abs(desk.uh-64)<=2&&Math.abs(desk.ubottom-176)<=2&&desk.overflow<=0,
+    JSON.stringify(desk));
+  check('contexte17 zéro erreur console',errors.length===0,errors.join('|'));
+  await ctx.close();
+}
+
+
 console.log(`\n[ciblés] ${pass} réussis, ${fail} échecs`);
 if(failures.length)console.log('Échecs:',failures.join(' ; '));
 await browser.close(); server.close(); process.exit(fail?1:0);

@@ -1,4 +1,4 @@
-// Lecture page par page — v1.4.8 publique, 100 % locale.
+// Lecture page par page — v1.4.9 publique, 100 % locale.
 // Les documents et la progression vivent dans IndexedDB, sur l'appareil.
 // Aucune donnée n'est envoyée sur le réseau.
 
@@ -366,7 +366,7 @@ const app = {
    4. sw.js       : CACHE_VERSION (incrémenter) + commentaire
    5. README.md   : section de la nouvelle version
    6. manifest.webmanifest : champ "version" s'il est présent */
-const APP_VERSION = 'v1.4.8';
+const APP_VERSION = 'v1.4.9';
 const MAX_PDF_BYTES = 300 * 1024 * 1024; // au-delà, le navigateur risque de refuser le stockage
 const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3];
 const zoom = () => ZOOM_STEPS[app.zoomIndex];
@@ -1233,7 +1233,8 @@ async function renderLibrary() {
   }
 
   docs.sort((a, b) => (b.lastOpenedAt || b.addedAt) - (a.lastOpenedAt || a.addedAt));
-  updateBackupCard(allStates.length > 0 || allBookmarks.length > 0);
+  updateBackupCard(allStates.length > 0 || allBookmarks.length > 0,
+    allStates.length + allBookmarks.length);
   const storedSizes = await documentStoredSizes(docs).catch(() => new Map());
   app.documentsBytes = docs.reduce(
     (sum, doc) => sum + (storedSizes.get(doc.id) || 0), 0);
@@ -1247,6 +1248,8 @@ async function renderLibrary() {
     const states = statesByDoc.get(doc.id) || new Map();
     const { read, reread } = countStates(states);
     const percent = doc.numPages ? Math.min(100, Math.round((read / doc.numPages) * 100)) : 0;
+    const remaining = Math.max(0, doc.numPages - read);
+    const finished = doc.numPages > 0 && remaining === 0;
     const resume = firstUnreadPage(doc.numPages, states);
 
     const card = document.createElement('article');
@@ -1261,9 +1264,9 @@ async function renderLibrary() {
                   aria-label="Supprimer ${escapeHtml(doc.title)}">🗑</button>
         </span>
       </div>
-      <p class="doc-meta"><span class="format-badge format-badge--${FORMAT_LABELS[docFormat(doc)] ? docFormat(doc) : 'document'}">${FORMAT_LABELS[docFormat(doc)] || 'Document'}</span>
+      <p class="doc-meta"><span class="format-badge format-badge--${FORMAT_LABELS[docFormat(doc)] ? docFormat(doc) : 'document'}">${FORMAT_LABELS[docFormat(doc)] || 'Document'}</span>${finished ? '<span class="finished-badge">✓ Terminé</span>' : ''}
         ${read} page${read > 1 ? 's' : ''} lue${read > 1 ? 's' : ''}
-        sur ${doc.numPages} · ${percent}&nbsp;%${reread ? ` · ${reread} à relire` : ''}
+        sur ${doc.numPages} · ${percent}&nbsp;%${finished ? '' : ` · ${remaining} page${remaining > 1 ? 's' : ''} restante${remaining > 1 ? 's' : ''}`}${reread ? ` · ${reread} à relire` : ''}
         · environ ${formatBytes(storedSizes.get(doc.id) || 0)}</p>
       <div class="progress-track" role="progressbar" aria-valuenow="${percent}"
            aria-valuemin="0" aria-valuemax="100"
@@ -3424,13 +3427,27 @@ async function ensureDocSha(doc) {
 }
 
 const LAST_BACKUP_KEY = 'lppp-last-backup-at';
+// Compteur local au moment du dernier export (pages marquées +
+// signets) : sert uniquement au rappel doux ci-dessous, sur cet
+// appareil, sans aucun envoi. Absent (anciens utilisateurs) =
+// pas de rappel d'avancement, comportement historique conservé.
+const LAST_BACKUP_PROGRESS_KEY = 'lppp-last-backup-progress';
+const BACKUP_REMINDER_THRESHOLD = 25;
 function lastBackupAt() {
   try {
     const v = Number(localStorage.getItem(LAST_BACKUP_KEY));
     return v > 0 ? v : null;
   } catch { return null; }
 }
-function updateBackupCard(hasProgress) {
+function lastBackupProgress() {
+  try {
+    const raw = localStorage.getItem(LAST_BACKUP_PROGRESS_KEY);
+    if (raw === null) return null;
+    const v = Number(raw);
+    return Number.isFinite(v) && v >= 0 ? v : null;
+  } catch { return null; }
+}
+function updateBackupCard(hasProgress, progressCount = null) {
   const el = $('backup-last');
   if (!el) return;
   const at = lastBackupAt();
@@ -3445,6 +3462,13 @@ function updateBackupCard(hasProgress) {
   } else if (hasProgress && Date.now() - at > 30 * 24 * 3600 * 1000) {
     el.textContent = `⚠️ Dernière sauvegarde : ${fmt(at)} — elle date de `
       + 'plus d\'un mois. Pense à en exporter une nouvelle.';
+  } else if (hasProgress && progressCount !== null
+      && lastBackupProgress() !== null
+      && progressCount - lastBackupProgress() >= BACKUP_REMINDER_THRESHOLD) {
+    const advanced = progressCount - lastBackupProgress();
+    el.textContent = `💾 Dernière sauvegarde : ${fmt(at)}. Ta progression `
+      + `a bien avancé depuis (${advanced} pages marquées ou signets `
+      + 'de plus) : pense à exporter une nouvelle sauvegarde.';
   } else {
     el.textContent = `✓ Dernière sauvegarde : ${fmt(at)}.`;
   }
@@ -3500,8 +3524,12 @@ async function exportBackup() {
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 30000);
-  try { localStorage.setItem(LAST_BACKUP_KEY, String(Date.now())); } catch { /* stockage refusé */ }
-  updateBackupCard(true);
+  try {
+    localStorage.setItem(LAST_BACKUP_KEY, String(Date.now()));
+    localStorage.setItem(LAST_BACKUP_PROGRESS_KEY,
+      String(allStates.length + allBookmarks.length));
+  } catch { /* stockage refusé */ }
+  updateBackupCard(true, allStates.length + allBookmarks.length);
   toast(missingSha
     ? `Sauvegarde exportée. Attention : ${plural(missingSha, 'document')} sans empreinte, la restauration se fera par titre.`
     : 'Sauvegarde exportée. Garde-la précieusement !', missingSha ? 8000 : 4000);

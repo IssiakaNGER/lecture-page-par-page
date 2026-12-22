@@ -860,3 +860,44 @@ body.immersive .image-page, .reader-stage:fullscreen .image-page { margin: auto;
 .storage-usage-total { font-weight: 700; color: var(--green-text, var(--green)); }
 .storage-usage-detail { color: var(--ink); }
 .storage-usage-note { color: var(--muted); font-size: 0.92rem; }
+
+/* ---------- Petits arrangements v1.4.9 ----------
+   Prompt de mise à jour compact sur mobile : avant, le toast
+   centré (left:50% + translateX) ne disposait que de la moitié
+   de l'écran pour se dimensionner — gros ovale, texte sur trois
+   lignes, couvrant la carte du dessous (constat réel sur
+   téléphone ; sur PC il était propre, l'ordinateur ne change
+   pas). Même défaut pour le toast générique, corrigé aussi.
+   Rangée fine en bas, safe-area respectée, cibles ≥ 44 px. */
+.finished-badge {
+  display: inline-block; vertical-align: 1px;
+  background: var(--green); color: #fff;
+  border: 1px solid var(--green-dark); border-radius: 999px;
+  padding: 1px 9px; margin-right: 7px;
+  font-size: 0.78rem; font-weight: 700; letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+:root[data-theme="night"] .finished-badge {
+  background: #0b5f52; border-color: #63d6bd; color: #e8f0ec;
+}
+@media (max-width: 899px) {
+  .update-toast {
+    left: 12px; right: 12px; transform: none;
+    width: auto; max-width: none;
+    bottom: calc(12px + env(safe-area-inset-bottom));
+    display: grid; grid-template-columns: minmax(0, 1fr) auto 44px;
+    align-items: center; gap: 8px;
+    padding: 8px 8px 8px 16px; border-radius: 20px;
+    white-space: normal; line-height: 1.25;
+  }
+  .update-toast .btn { min-height: 44px; padding: 10px 14px; }
+  .update-toast .update-dismiss {
+    min-width: 44px; min-height: 44px; padding: 10px 0;
+  }
+  .toast {
+    left: 12px; right: 12px; transform: none;
+    width: auto; max-width: none;
+    bottom: calc(112px + env(safe-area-inset-bottom));
+    padding: 12px 16px; border-radius: 18px; line-height: 1.4;
+  }
+}

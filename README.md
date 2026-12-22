@@ -20,7 +20,8 @@ la marques comme **lue**, et l'application te ramène toujours à la
 ## Fonctionnalités
 
 - **Bibliothèque** : importer PDF, Word (.docx), texte (.txt), Markdown (.md) et images de pages,
-  renommer, supprimer, progression en %, bouton « Reprendre · page N ».
+  renommer, supprimer, progression en % et pages restantes,
+  badge « Terminé », bouton « Reprendre · page N ».
 - **Lecteur page par page** : page ajustée à la largeur, zoom,
   précédent/suivant, aller à une page, statut (à lire / lue / à relire),
   plein écran avec contrôles discrets.
@@ -47,6 +48,22 @@ la marques comme **lue**, et l'application te ramène toujours à la
   sur l'appareil.
 - **Hors ligne complet** après la première visite, **aucun compte**,
   aucune publicité, aucun suivi.
+
+## Petits arrangements v1.4.9
+
+- **Prompt de mise à jour compact sur mobile** : « Nouvelle
+  version disponible » tient en une rangée fine en bas de
+  l'écran, sans couvrir le contenu ; le toast générique est
+  corrigé de la même façon. Ordinateur inchangé.
+- **Pages restantes et badge « Terminé »** dans la bibliothèque :
+  chaque carte dit combien de pages restent à lire, et un livre
+  entièrement lu porte un badge « ✓ Terminé » en toutes lettres.
+- **Rappel de sauvegarde plus juste** : en plus du rappel après
+  un mois, la carte Sauvegarde signale doucement quand la
+  progression a bien avancé depuis le dernier export (25 pages
+  marquées ou signets de plus). Compteur 100 % local, aucun
+  envoi ; les anciens utilisateurs sans compteur gardent le
+  comportement précédent.
 
 ## Bibliothèque plus lisible v1.4.8
 
