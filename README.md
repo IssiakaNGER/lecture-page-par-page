@@ -49,6 +49,19 @@ la marques comme **lue**, et l'application te ramène toujours à la
 - **Hors ligne complet** après la première visite, **aucun compte**,
   aucune publicité, aucun suivi.
 
+## Informations en lignes claires v1.4.10
+
+- **Cartes de documents en lignes structurées** : pages lues et
+  pourcentage sur une ligne, pages restantes et poids sur la
+  suivante — plus de retour à la ligne au milieu d'une
+  information.
+- **Détail de l'espace en lignes** : documents, application et
+  caches, et copie temporaire éventuelle chacun sur leur ligne.
+- **Espace re-mesuré après stabilisation** : l'estimation du
+  navigateur bouge autour d'une mise à jour (purge et
+  recréation des caches) ; une re-mesure différée affiche la
+  valeur stabilisée sans attendre une lecture.
+
 ## Petits arrangements v1.4.9
 
 - **Prompt de mise à jour compact sur mobile** : « Nouvelle

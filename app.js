@@ -1,4 +1,4 @@
-// Lecture page par page — v1.4.9 publique, 100 % locale.
+// Lecture page par page — v1.4.10 publique, 100 % locale.
 // Les documents et la progression vivent dans IndexedDB, sur l'appareil.
 // Aucune donnée n'est envoyée sur le réseau.
 
@@ -366,7 +366,7 @@ const app = {
    4. sw.js       : CACHE_VERSION (incrémenter) + commentaire
    5. README.md   : section de la nouvelle version
    6. manifest.webmanifest : champ "version" s'il est présent */
-const APP_VERSION = 'v1.4.9';
+const APP_VERSION = 'v1.4.10';
 const MAX_PDF_BYTES = 300 * 1024 * 1024; // au-delà, le navigateur risque de refuser le stockage
 const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3];
 const zoom = () => ZOOM_STEPS[app.zoomIndex];
@@ -1153,6 +1153,14 @@ async function documentStoredSizes(docs) {
   return sizes;
 }
 
+function setStorageDetail(lines) {
+  const detailEl = $('storage-usage-detail');
+  if (!detailEl) return;
+  detailEl.innerHTML = lines
+    .map((line) => `<span class="storage-line">${escapeHtml(line)}</span>`)
+    .join('');
+}
+
 async function refreshStorageUsage(documentsBytes = app.documentsBytes) {
   const totalEl = $('storage-usage-total');
   const detailEl = $('storage-usage-detail');
@@ -1180,8 +1188,9 @@ async function refreshStorageUsage(documentsBytes = app.documentsBytes) {
   if (usage === null) {
     totalEl.textContent = 'Espace utilisé sur cet appareil : '
       + `environ ${formatBytes(documentsBytes)} pour tes documents`;
-    detailEl.textContent = `${documentsText} · Application et caches : `
-      + 'non mesurables dans ce navigateur (quelques mégaoctets en général).';
+    setStorageDetail([documentsText,
+      'Application et caches : non mesurables dans ce navigateur '
+      + '(quelques mégaoctets en général).']);
     return;
   }
   // L'estimation du navigateur peut être inférieure à la somme des
@@ -1205,18 +1214,21 @@ async function refreshStorageUsage(documentsBytes = app.documentsBytes) {
     // Seuil : progression/signets et arrondis restent sous quelques
     // centaines de Ko ; au-delà, c'est une copie temporaire réelle.
     const tempThreshold = Math.max(2 * 1024 * 1024, documentsBytes * 0.1);
-    detailEl.textContent = `${documentsText} · Application et caches : `
-      + `environ ${formatBytes(cachesBytes)}`
-      + (tempBytes > tempThreshold
-        ? ` · Copie temporaire du navigateur : environ ${formatBytes(tempBytes)} `
-          + '(ancienne copie des documents, elle disparaîtra d\'elle-même).'
-        : '');
+    const lines = [documentsText,
+      `Application et caches : environ ${formatBytes(cachesBytes)}`];
+    if (tempBytes > tempThreshold) {
+      lines.push(`Copie temporaire du navigateur : environ ${formatBytes(tempBytes)} `
+        + '(ancienne copie des documents, elle disparaîtra d\'elle-même).');
+    }
+    setStorageDetail(lines);
     return;
   }
-  detailEl.textContent = usage > documentsBytes
-    ? `${documentsText} · Application, caches et copie temporaire du navigateur : `
-      + `environ ${formatBytes(usage - documentsBytes)}`
-    : `${documentsText} · Application et caches inclus dans l'estimation du navigateur.`;
+  setStorageDetail(usage > documentsBytes
+    ? [documentsText,
+      'Application, caches et copie temporaire du navigateur : '
+      + `environ ${formatBytes(usage - documentsBytes)}`]
+    : [documentsText,
+      "Application et caches inclus dans l'estimation du navigateur."]);
 }
 
 async function renderLibrary() {
@@ -1239,6 +1251,16 @@ async function renderLibrary() {
   app.documentsBytes = docs.reduce(
     (sum, doc) => sum + (storedSizes.get(doc.id) || 0), 0);
   refreshStorageUsage(app.documentsBytes).catch(() => {});
+  // L'estimation du navigateur bouge autour d'une mise à jour
+  // (purge/recréation des caches, comptabilité différée) : mesuré
+  // en v1.4.9, caches 4,2 → 7,6 → 4,2 Mo sans que les documents
+  // changent. Une re-mesure différée affiche la valeur stabilisée
+  // sans attendre une lecture ; aucune variation n'est masquée,
+  // le premier chiffre reste affiché entre-temps.
+  clearTimeout(app.storageRecheckTimer);
+  app.storageRecheckTimer = setTimeout(() => {
+    if (!$('view-library').hidden) refreshStorageUsage().catch(() => {});
+  }, 2500);
 
   const list = $('library-list');
   list.innerHTML = '';
@@ -1264,10 +1286,7 @@ async function renderLibrary() {
                   aria-label="Supprimer ${escapeHtml(doc.title)}">🗑</button>
         </span>
       </div>
-      <p class="doc-meta"><span class="format-badge format-badge--${FORMAT_LABELS[docFormat(doc)] ? docFormat(doc) : 'document'}">${FORMAT_LABELS[docFormat(doc)] || 'Document'}</span>${finished ? '<span class="finished-badge">✓ Terminé</span>' : ''}
-        ${read} page${read > 1 ? 's' : ''} lue${read > 1 ? 's' : ''}
-        sur ${doc.numPages} · ${percent}&nbsp;%${finished ? '' : ` · ${remaining} page${remaining > 1 ? 's' : ''} restante${remaining > 1 ? 's' : ''}`}${reread ? ` · ${reread} à relire` : ''}
-        · environ ${formatBytes(storedSizes.get(doc.id) || 0)}</p>
+      <p class="doc-meta"><span class="doc-meta-line"><span class="format-badge format-badge--${FORMAT_LABELS[docFormat(doc)] ? docFormat(doc) : 'document'}">${FORMAT_LABELS[docFormat(doc)] || 'Document'}</span>${finished ? '<span class="finished-badge">✓ Terminé</span>' : ''}${read} page${read > 1 ? 's' : ''} lue${read > 1 ? 's' : ''} sur ${doc.numPages} · ${percent}&nbsp;%</span><span class="doc-meta-line">${finished ? 'Toutes les pages sont lues' : `${remaining} page${remaining > 1 ? 's' : ''} restante${remaining > 1 ? 's' : ''}`}${reread ? ` · ${reread} à relire` : ''} · environ ${formatBytes(storedSizes.get(doc.id) || 0)}</span></p>
       <div class="progress-track" role="progressbar" aria-valuenow="${percent}"
            aria-valuemin="0" aria-valuemax="100"
            aria-label="Progression de ${escapeHtml(doc.title)} : ${percent} %">

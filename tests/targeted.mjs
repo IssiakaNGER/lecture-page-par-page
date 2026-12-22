@@ -1724,6 +1724,109 @@ const idbDocs=(page)=>page.evaluate(()=>new Promise((res,rej)=>{
 }
 
 
+// ===== Contexte 18 : lignes claires v1.4.10 =====
+// Métadonnées de carte et détail d'espace en lignes structurées ;
+// re-mesure différée de l'espace après stabilisation de
+// l'estimation du navigateur (variation autour d'une mise à jour).
+{
+  const ctx=await browser.createBrowserContext(); const {page,errors}=await newPage(ctx);
+  await page.evaluateOnNewDocument(()=>{
+    let calls=0;
+    const est=async()=>{ calls++;
+      // 1er appel : estimation basse (caches en recréation) ;
+      // ensuite : valeur stabilisée, copie temporaire incluse.
+      return calls<2
+        ? {usage:52*1024*1024,quota:1e12,usageDetails:{caches:2*1024*1024,indexedDB:50*1024*1024}}
+        : {usage:58*1024*1024,quota:1e12,usageDetails:{caches:4.4*1024*1024,indexedDB:53.6*1024*1024}};
+    };
+    try{Object.defineProperty(navigator,'storage',{value:{estimate:est},configurable:true});}catch(e){}
+  });
+  await page.goto(BASE,{waitUntil:'networkidle0'});
+  const input=await page.$('#file-input');
+  await input.uploadFile('tests/fixtures/livre-a.pdf',
+    'tests/fixtures/images/page-1.png','tests/fixtures/images/page-2.png');
+  await page.waitForFunction(()=>document.querySelectorAll('.doc-card').length===2,{timeout:30000});
+  await page.evaluate(()=>new Promise((res,rej)=>{
+    const r=indexedDB.open('lecture-page-par-page');
+    r.onsuccess=()=>{const db=r.result;
+      const tx=db.transaction(['documents','docMeta','pageStates'],'readwrite');
+      tx.objectStore('documents').getAll().onsuccess=e=>{
+        for(const d of e.target.result){
+          const f=d.format||'pdf';
+          d.title=f==='pdf'?'Tafseer As Sadi Volume 1 Juz 1 3':'Pages photographiées du cours';
+          d.addedAt=f==='pdf'?2000:1000; d.lastOpenedAt=d.addedAt;
+          tx.objectStore('documents').put(d);
+          tx.objectStore('docMeta').delete(d.id);
+          const readCount=f==='pdf'?11:d.numPages;
+          for(let pg=1;pg<=readCount;pg++)
+            tx.objectStore('pageStates').put({docId:d.id,page:pg,state:'read'});
+        }};
+      tx.oncomplete=res;tx.onerror=()=>rej(tx.error);};
+    r.onerror=()=>rej(r.error);}));
+  await page.reload({waitUntil:'networkidle0'}); await sleep(600);
+  const first=await page.evaluate(()=>({
+    total:document.querySelector('#storage-usage-total').textContent,
+    lines:[...document.querySelectorAll('.storage-line')].map(e=>e.textContent)}));
+  console.log('espace v1.4.10 initial:',JSON.stringify(first));
+  await sleep(3200);
+  const settled=await page.evaluate(()=>({
+    total:document.querySelector('#storage-usage-total').textContent,
+    lines:[...document.querySelectorAll('.storage-line')].map(e=>({text:e.textContent,
+      top:e.getBoundingClientRect().top,display:getComputedStyle(e).display}))}));
+  console.log('espace v1.4.10 stabilisé:',JSON.stringify(settled));
+  check('v1.4.10 espace re-mesuré après stabilisation (52 → 58 Mo)',
+    first.total.includes('52 Mo')&&settled.total.includes('58 Mo'),
+    JSON.stringify({first,settled}));
+  check('v1.4.10 détail espace en lignes séparées (documents / caches / copie)',
+    settled.lines.length===3
+    &&settled.lines[0].text.startsWith('Documents :')
+    &&settled.lines[1].text.startsWith('Application et caches :')
+    &&settled.lines[2].text.startsWith('Copie temporaire du navigateur :')
+    &&settled.lines.every(l=>l.display==='block')
+    &&settled.lines[1].top>settled.lines[0].top
+    &&settled.lines[2].top>settled.lines[1].top,
+    JSON.stringify(settled.lines));
+  for(const cfg of [{w:390,h:844,font:16},{w:360,h:800,font:16},
+      {w:320,h:700,font:16},{w:360,h:800,font:20},{w:1440,h:900,font:16}]){
+    await page.setViewport(cfg.w>900?{width:cfg.w,height:cfg.h}
+      :{width:cfg.w,height:cfg.h,isMobile:true,hasTouch:true});
+    await page.evaluate((f)=>{document.documentElement.style.fontSize=f+'px';},cfg.font);
+    await sleep(350);
+    const m=await page.evaluate(()=>({
+      overflow:document.documentElement.scrollWidth-innerWidth,
+      cards:[...document.querySelectorAll('.doc-card')].map(c=>({
+        title:c.querySelector('h3').textContent,
+        lines:[...c.querySelectorAll('.doc-meta-line')].map(e=>({
+          text:e.textContent.replace(/\s+/g,' ').trim(),
+          top:e.getBoundingClientRect().top,
+          display:getComputedStyle(e).display}))})),
+    }));
+    console.log(`lignes v1.4.10 ${cfg.w}/${cfg.font}:`,JSON.stringify(m));
+    check(`v1.4.10 métadonnées en 2 lignes ${cfg.w}px police ${cfg.font}`,
+      m.overflow<=0&&m.cards.length===2&&m.cards.every(c=>
+        c.lines.length===2&&c.lines.every(l=>l.display==='block')
+        &&c.lines[1].top>c.lines[0].top)
+      &&m.cards[0].lines[0].text.includes('11 pages lues sur 12')
+      &&m.cards[0].lines[1].text.includes('1 page restante')
+      &&m.cards[1].lines[0].text.includes('✓ Terminé')
+      &&m.cards[1].lines[1].text.includes('Toutes les pages sont lues'),
+      JSON.stringify(m));
+  }
+  await page.evaluate(()=>{document.documentElement.style.fontSize='';});
+  for(const theme of ['light','sepia','night']){
+    await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
+    await page.click(`#view-library [data-theme-choice="${theme}"]`); await sleep(250);
+    const ok=await page.evaluate(()=>
+      document.querySelectorAll('.doc-meta-line').length===4
+      &&document.querySelectorAll('.storage-line').length===3
+      &&document.documentElement.scrollWidth<=innerWidth);
+    check(`v1.4.10 lignes présentes thème ${theme}`,ok,'');
+  }
+  check('contexte18 zéro erreur console',errors.length===0,errors.join('|'));
+  await ctx.close();
+}
+
+
 console.log(`\n[ciblés] ${pass} réussis, ${fail} échecs`);
 if(failures.length)console.log('Échecs:',failures.join(' ; '));
 await browser.close(); server.close(); process.exit(fail?1:0);
