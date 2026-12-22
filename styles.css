@@ -715,13 +715,32 @@ dialog input[type="number"] {
 
 
 /* ---------- Formats v1.4.0 : badge, page HTML, image ---------- */
+/* Badges colorés v1.4.8 : code couleur stable par format, libellé
+   texte toujours présent (jamais la couleur seule). Contrastes
+   texte/fond vérifiés ≥ 6:1 dans Clair, Sépia et Nuit. */
 .format-badge {
   display: inline-block; vertical-align: 1px;
   background: var(--green-soft); color: var(--green);
   border: 1px solid var(--border); border-radius: 999px;
   padding: 1px 9px; margin-right: 7px;
   font-size: 0.78rem; font-weight: 700; letter-spacing: 0.02em;
+  white-space: nowrap;
 }
+.format-badge--pdf { background: #f9e3df; color: #8f241c; border-color: #d99a91; }
+.format-badge--docx { background: #e1ebfb; color: #174a8b; border-color: #9db9dd; }
+.format-badge--txt { background: #e0f0e8; color: #075e54; border-color: #91bfae; }
+.format-badge--md { background: #eee4f7; color: #5b2d82; border-color: #bda3d6; }
+.format-badge--images { background: #f8ebc9; color: #73500a; border-color: #d8b96c; }
+:root[data-theme="sepia"] .format-badge--pdf { background: #f3d8ce; color: #7c241d; border-color: #c99a8c; }
+:root[data-theme="sepia"] .format-badge--docx { background: #dbe4ea; color: #294f73; border-color: #9db2c2; }
+:root[data-theme="sepia"] .format-badge--txt { background: #e7e4bd; color: #55551d; border-color: #b9b47e; }
+:root[data-theme="sepia"] .format-badge--md { background: #ead9df; color: #633052; border-color: #bd9cae; }
+:root[data-theme="sepia"] .format-badge--images { background: #f2dfae; color: #6b4b08; border-color: #c9a95e; }
+:root[data-theme="night"] .format-badge--pdf { background: #4a2622; color: #ffb4a8; border-color: #8a554e; }
+:root[data-theme="night"] .format-badge--docx { background: #203653; color: #bcd6ff; border-color: #4c6f9f; }
+:root[data-theme="night"] .format-badge--txt { background: #1d4038; color: #9fe3cf; border-color: #3d7a6a; }
+:root[data-theme="night"] .format-badge--md { background: #3b294d; color: #dec7ff; border-color: #72558f; }
+:root[data-theme="night"] .format-badge--images { background: #4a3a14; color: #f4d98c; border-color: #8a7134; }
 .derived-page {
   margin: 0 auto; padding: 26px 22px 34px;
   text-align: left; line-height: 1.65; color: var(--ink);
@@ -791,7 +810,7 @@ body.immersive .image-page, .reader-stage:fullscreen .image-page { margin: auto;
 }
 .btn-ghost, .install-help h2, .onboarding h2, .backup h2,
 .session-progress, .status-pill.is-read, .footer-links a,
-.reference-item strong, .backup-last, .format-badge,
+.reference-item strong, .backup-last,
 .derived-page h1, .derived-page h2, .derived-page h3,
 .derived-page h4, .derived-page h5, .derived-page h6,
 .derived-page th, .derived-page a { color: var(--green-text); }

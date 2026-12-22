@@ -48,6 +48,21 @@ la marques comme **lue**, et l'application te ramène toujours à la
 - **Hors ligne complet** après la première visite, **aucun compte**,
   aucune publicité, aucun suivi.
 
+## Bibliothèque plus lisible v1.4.8
+
+- **Badges de format colorés** : PDF, Word, Texte, Markdown et
+  Images ont chacun une couleur stable et reconnaissable dans la
+  bibliothèque, avec le libellé toujours écrit en toutes lettres —
+  jamais la couleur seule. Contrastes vérifiés dans les modes
+  Clair, Sépia et Nuit.
+- **Renommage léger** : renommer un document n'écrit plus que son
+  titre dans les métadonnées séparées (`docMeta`) ; le fichier du
+  livre n'est plus réécrit, donc l'espace estimé ne gonfle plus
+  après un renommage. Anciens titres, sauvegarde et restauration
+  restent compatibles.
+- L'ordre de la bibliothèque est inchangé : le document lu
+  récemment reste en haut.
+
 ## Lecteur ordinateur pleine largeur utile v1.4.7
 
 - **Retour réel sur PC (Chrome et Firefox)** : hors plein écran,

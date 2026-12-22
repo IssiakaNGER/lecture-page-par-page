@@ -1,4 +1,4 @@
-// Lecture page par page — v1.4.7 publique, 100 % locale.
+// Lecture page par page — v1.4.8 publique, 100 % locale.
 // Les documents et la progression vivent dans IndexedDB, sur l'appareil.
 // Aucune donnée n'est envoyée sur le réseau.
 
@@ -23,9 +23,10 @@ const STANDARD_FONT_URL = new URL('./vendor/standard_fonts/', import.meta.url).h
    - pageStates : { docId, page, state: 'read' | 'reread' }
                   (absence d'enregistrement = page à lire)
    - bookmarks  : { docId, page, name } (un signet par page et livre)
-   - docMeta    : { docId, lastPage, lastOpenedAt } métadonnées
-                  légères, séparées du document (v1.4.6) : les
-                  mettre à jour ne réécrit jamais le Blob du livre.
+   - docMeta    : { docId, title?, lastPage, lastOpenedAt, sha256? }
+                  métadonnées légères, séparées du document
+                  (v1.4.6, titre en v1.4.8) : les mettre à jour
+                  ne réécrit jamais le Blob du livre.
                   Absent = repli sur les champs du document.
    ============================================================ */
 
@@ -130,6 +131,28 @@ function dbPutDocMeta(docId, patch) {
     };
   });
 }
+// Renommage léger (v1.4.8) : le titre vit dans docMeta. La
+// transaction vérifie l'existence du document puis n'écrit que
+// docMeta ; l'enregistrement contenant le Blob n'est jamais réécrit
+// (sinon le navigateur conserverait une copie temporaire du livre).
+function dbRenameDocument(docId, title) {
+  return idbTx(['documents', 'docMeta'], 'readwrite', (tx) => {
+    const docReq = tx.objectStore('documents').get(docId);
+    docReq.onsuccess = () => {
+      try {
+        if (!docReq.result) throw new Error('Document introuvable');
+        const metaStore = tx.objectStore('docMeta');
+        const metaReq = metaStore.get(docId);
+        metaReq.onsuccess = () => {
+          metaStore.put({ ...(metaReq.result || { docId }), docId, title });
+        };
+      } catch (err) {
+        tx.__lpppError = err;
+        try { tx.abort(); } catch { /* déjà terminée */ }
+      }
+    };
+  });
+}
 // Applique les métadonnées docMeta par-dessus les champs historiques
 // du document (documents d'avant v1.4.6 sans docMeta : inchangés).
 function mergeDocMeta(docs, metas) {
@@ -140,6 +163,7 @@ function mergeDocMeta(docs, metas) {
     if (Number.isInteger(meta.lastPage)) doc.lastPage = meta.lastPage;
     if (Number.isFinite(meta.lastOpenedAt)) doc.lastOpenedAt = meta.lastOpenedAt;
     if (typeof meta.sha256 === 'string') doc.sha256 = meta.sha256;
+    if (typeof meta.title === 'string' && meta.title.trim()) doc.title = meta.title;
   }
   return docs;
 }
@@ -342,7 +366,7 @@ const app = {
    4. sw.js       : CACHE_VERSION (incrémenter) + commentaire
    5. README.md   : section de la nouvelle version
    6. manifest.webmanifest : champ "version" s'il est présent */
-const APP_VERSION = 'v1.4.7';
+const APP_VERSION = 'v1.4.8';
 const MAX_PDF_BYTES = 300 * 1024 * 1024; // au-delà, le navigateur risque de refuser le stockage
 const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3];
 const zoom = () => ZOOM_STEPS[app.zoomIndex];
@@ -1237,7 +1261,7 @@ async function renderLibrary() {
                   aria-label="Supprimer ${escapeHtml(doc.title)}">🗑</button>
         </span>
       </div>
-      <p class="doc-meta"><span class="format-badge">${FORMAT_LABELS[docFormat(doc)] || 'Document'}</span>
+      <p class="doc-meta"><span class="format-badge format-badge--${FORMAT_LABELS[docFormat(doc)] ? docFormat(doc) : 'document'}">${FORMAT_LABELS[docFormat(doc)] || 'Document'}</span>
         ${read} page${read > 1 ? 's' : ''} lue${read > 1 ? 's' : ''}
         sur ${doc.numPages} · ${percent}&nbsp;%${reread ? ` · ${reread} à relire` : ''}
         · environ ${formatBytes(storedSizes.get(doc.id) || 0)}</p>
@@ -1298,7 +1322,8 @@ async function checkStorageRoom(bytes, label) {
 
 async function findDuplicate(sha256) {
   if (!sha256) return null;
-  const docs = await dbGetAllDocs();
+  const docs = mergeDocMeta(await dbGetAllDocs(),
+    await dbGetAllDocMeta().catch(() => []));
   return docs.find((d) => d.sha256 === sha256) || null;
 }
 
@@ -1483,7 +1508,7 @@ function renameDocument(doc) {
     const previous = doc.title;
     doc.title = title;
     try {
-      await dbPutDoc(doc);
+      await dbRenameDocument(doc.id, title);
     } catch (err) {
       doc.title = previous;
       console.error(err);
@@ -1588,12 +1613,16 @@ function closeCurrentDocument() {
 
 async function openDocument(docId, startPage, { showMap = false } = {}) {
   const token = ++app.openToken;
-  const doc = await dbGetDoc(docId);
+  const [doc, meta] = await Promise.all([
+    dbGetDoc(docId),
+    dbGetDocMeta(docId).catch(() => null),
+  ]);
   if (token !== app.openToken) return;
   if (!doc) {
     toast('Document introuvable.');
     return;
   }
+  if (meta) mergeDocMeta([doc], [meta]);
   const format = docFormat(doc);
   toast('Ouverture du document…', 15000);
   cancelSearchIndex();

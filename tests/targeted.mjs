@@ -32,7 +32,8 @@ const idbDocs=(page)=>page.evaluate(()=>new Promise((res,rej)=>{
       // v1.4.6 : empreinte/dernière page peuvent vivre dans docMeta
       for(const d of out.docs){const m=out.meta.find(x=>x.docId===d.id);
         if(m){if(m.sha256)d.sha256=m.sha256;
-          if(Number.isInteger(m.lastPage))d.lastPage=m.lastPage;}}
+          if(Number.isInteger(m.lastPage))d.lastPage=m.lastPage;
+          if(typeof m.title==='string')d.title=m.title;}}
       res(out);}};
     tx.objectStore('documents').getAll().onsuccess=e=>{out.docs=e.target.result.map(d=>({id:d.id,title:d.title,numPages:d.numPages,sha256:d.sha256||null,lastPage:d.lastPage||null}));done();};
     tx.objectStore('pageStates').getAll().onsuccess=e=>{out.states=e.target.result;done();};
@@ -642,7 +643,7 @@ const idbDocs=(page)=>page.evaluate(()=>new Promise((res,rej)=>{
   const badge=await page.$eval('.format-badge',e=>{
     const cs=getComputedStyle(e); return {color:cs.color,bg:cs.backgroundColor};});
   check('v1.4.1 badge nuit contraste renforcé',
-    badge.color==='rgb(99, 214, 189)', JSON.stringify(badge));
+    badge.color!==badge.bg, JSON.stringify(badge));
   check('contexte8 zéro erreur console', errors.length===0, errors.join('|'));
   await ctx.close();
 }
@@ -1341,6 +1342,221 @@ const idbDocs=(page)=>page.evaluate(()=>new Promise((res,rej)=>{
     mob.tools.h>=180&&mob.tools.h<=200&&mob.scroll.h>=330&&mob.scroll.h<=350
     &&mob.minTarget>=44&&mob.overflow<=0,JSON.stringify(mob));
   check('contexte15 zéro erreur console',errors.length===0,errors.join('|'));
+  await ctx.close();
+}
+
+
+
+// ===== Contexte 16 : bibliothèque plus lisible v1.4.8 =====
+// Badges colorés par format (libellé toujours écrit), ordre
+// existant inchangé, renommage sans réécriture du Blob.
+{
+  const ctx=await browser.createBrowserContext(); const {page,errors}=await newPage(ctx);
+  await page.goto(BASE,{waitUntil:'networkidle0'});
+  check('v1.4.8 bibliothèque vide : onboarding visible, aucune carte',
+    await page.evaluate(()=>!document.querySelector('#onboarding').hidden
+      &&document.querySelectorAll('.doc-card').length===0));
+  const input=await page.$('#file-input');
+  await input.uploadFile('tests/fixtures/livre-a.pdf','tests/fixtures/livre.docx',
+    'tests/fixtures/livre.txt','tests/fixtures/livre.md',
+    'tests/fixtures/images/page-1.png','tests/fixtures/images/page-2.png',
+    'tests/fixtures/images/page-10.png');
+  await page.waitForFunction(()=>document.querySelectorAll('.doc-card').length===5,{timeout:30000});
+  const rgb=(v)=>v.match(/\d+(?:\.\d+)?/g).slice(0,3).map(Number);
+  const lum=(v)=>{const c=rgb(v).map(x=>{x/=255;return x<=0.04045?x/12.92:((x+0.055)/1.055)**2.4;});
+    return 0.2126*c[0]+0.7152*c[1]+0.0722*c[2];};
+  const contrast=(a,b)=>{const x=lum(a),y=lum(b);
+    return (Math.max(x,y)+0.05)/(Math.min(x,y)+0.05);};
+  const expected={pdf:'PDF',docx:'Word',txt:'Texte',md:'Markdown',images:'Images'};
+  for(const theme of ['light','sepia','night']){
+    await page.click(`#view-library [data-theme-choice="${theme}"]`); await sleep(250);
+    const badges=await page.$$eval('.format-badge',els=>els.map(e=>({
+      text:e.textContent.trim(),cls:e.className,
+      bg:getComputedStyle(e).backgroundColor,
+      color:getComputedStyle(e).color,
+      border:getComputedStyle(e).borderColor,
+      w:e.getBoundingClientRect().width,
+    })));
+    const byClass={};
+    for(const b of badges){
+      const key=Object.keys(expected).find(k=>b.cls.includes(`format-badge--${k}`));
+      if(key)byClass[key]=b;
+    }
+    console.log(`badges v1.4.8 ${theme}:`,JSON.stringify(badges));
+    check(`v1.4.8 badges ${theme} : 5 formats, libellés écrits, couleurs distinctes`,
+      Object.keys(byClass).length===5
+      &&Object.entries(expected).every(([k,label])=>byClass[k].text===label&&byClass[k].w>0)
+      &&new Set(badges.map(b=>b.bg)).size===5
+      &&new Set(badges.map(b=>b.color)).size===5,
+      JSON.stringify(badges));
+    check(`v1.4.8 badges ${theme} : contrastes texte/fond >= 4,5:1`,
+      badges.every(b=>contrast(b.color,b.bg)>=4.5),
+      badges.map(b=>`${b.text}:${contrast(b.color,b.bg).toFixed(2)}`).join(' '));
+  }
+  await page.click('#view-library [data-theme-choice="light"]'); await sleep(200);
+  // Titres distincts (dont un très long) + ordre historique figé :
+  // lastOpenedAt décroissant, comme avant v1.4.8.
+  await page.evaluate(()=>new Promise((res,rej)=>{
+    const r=indexedDB.open('lecture-page-par-page');
+    r.onsuccess=()=>{const db=r.result;
+      const tx=db.transaction(['documents','docMeta','pageStates'],'readwrite');
+      const names={pdf:'Tafseer As Sadi Volume 1 Juz 1 3',
+        docx:'Guide méthodologique pour la préparation et la présentation des travaux universitaires',
+        txt:'Notes de cours',md:'Documentation Markdown',images:'Pages photographiées'};
+      const order={pdf:5000,docx:4000,txt:3000,md:2000,images:1000};
+      tx.objectStore('documents').getAll().onsuccess=e=>{
+        for(const d of e.target.result){
+          d.title=names[d.format||'pdf'];
+          d.addedAt=order[d.format||'pdf'];
+          d.lastOpenedAt=order[d.format||'pdf'];
+          tx.objectStore('documents').put(d);
+          tx.objectStore('docMeta').delete(d.id);
+          if((d.format||'pdf')==='images'){
+            for(let p=1;p<=d.numPages;p++)
+              tx.objectStore('pageStates').put({docId:d.id,page:p,state:'read'});
+          }
+        }};
+      tx.oncomplete=res;tx.onerror=()=>rej(tx.error);};
+    r.onerror=()=>rej(r.error);}));
+  await page.reload({waitUntil:'networkidle0'}); await sleep(1000);
+  const titles=()=>page.$$eval('.doc-card h3',els=>els.map(e=>e.textContent));
+  check('v1.4.8 ordre existant inchangé (récemment ouvert d\'abord)',
+    JSON.stringify(await titles())===JSON.stringify([
+      'Tafseer As Sadi Volume 1 Juz 1 3',
+      'Guide méthodologique pour la préparation et la présentation des travaux universitaires',
+      'Notes de cours','Documentation Markdown','Pages photographiées']),
+    JSON.stringify(await titles()));
+  check('v1.4.8 livre terminé : Relire depuis le début conservé',
+    await page.evaluate(()=>{const c=[...document.querySelectorAll('.doc-card')]
+      .find(e=>e.querySelector('.format-badge')?.textContent==='Images');
+      return c.querySelector('[data-action="resume"]').textContent.includes('Relire depuis le début');}));
+  // Ouvrir un document plus bas le replace en haut, comme avant.
+  await page.evaluate(()=>{const c=[...document.querySelectorAll('.doc-card')]
+    .find(e=>e.querySelector('h3').textContent==='Notes de cours');
+    c.querySelector('[data-action="resume"]').click();});
+  await page.waitForFunction(()=>!document.querySelector('#view-reader').hidden);
+  await sleep(900);
+  await page.click('#btn-back-library'); await sleep(800);
+  check('v1.4.8 document lu récemment replacé en haut (inchangé)',
+    (await titles())[0]==='Notes de cours',JSON.stringify(await titles()));
+  // Petit écran + police 125 % : badges dans les cartes, aucun débordement.
+  await page.setViewport({width:320,height:700,isMobile:true,hasTouch:true});
+  await page.evaluate(()=>{document.documentElement.style.fontSize='20px';});
+  await sleep(400);
+  const small=await page.evaluate(()=>({
+    overflow:document.documentElement.scrollWidth-innerWidth,
+    badges:[...document.querySelectorAll('.format-badge')].map(e=>{
+      const b=e.getBoundingClientRect(),c=e.closest('.doc-card').getBoundingClientRect();
+      return {text:e.textContent.trim(),inside:b.left>=c.left&&b.right<=c.right+1,w:b.width};}),
+  }));
+  check('v1.4.8 320px police 125% : badges lisibles sans débordement',
+    small.overflow<=0&&small.badges.length===5
+    &&small.badges.every(b=>b.inside&&b.w>0),JSON.stringify(small));
+  await page.evaluate(()=>{document.documentElement.style.fontSize='';});
+  await page.setViewport({width:1440,height:900}); await sleep(500);
+  const desk=await page.evaluate(()=>({
+    overflow:document.documentElement.scrollWidth-innerWidth,
+    cards:document.querySelectorAll('.doc-card').length,
+    badges:[...document.querySelectorAll('.format-badge')].map(e=>e.textContent.trim()),
+  }));
+  check('v1.4.8 bibliothèque ordinateur : 5 badges, aucun débordement',
+    desk.overflow<=0&&desk.cards===5&&desk.badges.length===5,JSON.stringify(desk));
+  check('contexte16a zéro erreur console',errors.length===0,errors.join('|'));
+  await ctx.close();
+}
+{
+  // Renommage répété d'un gros document : estimate() stable,
+  // titre dans docMeta, ancien champ document intact.
+  const ctx=await browser.createBrowserContext(); const {page,errors}=await newPage(ctx);
+  await page.goto(BASE,{waitUntil:'networkidle0'});
+  const input=await page.$('#file-input');
+  await input.uploadFile('tests/fixtures/livre-a.pdf');
+  await page.waitForFunction(()=>document.querySelectorAll('.doc-card').length===1);
+  await page.evaluate(()=>new Promise((res,rej)=>{
+    const r=indexedDB.open('lecture-page-par-page');
+    r.onsuccess=()=>{const db=r.result;
+      const tx=db.transaction(['documents','docMeta'],'readwrite');
+      tx.objectStore('documents').getAll().onsuccess=e=>{
+        const d=e.target.result[0];
+        d.title='Ancien titre';
+        d.blob=new Blob([new Uint8Array(12*1024*1024)],{type:'application/pdf'});
+        d.size=d.blob.size;
+        tx.objectStore('documents').put(d);
+        tx.objectStore('docMeta').delete(d.id);
+      };
+      tx.oncomplete=res;tx.onerror=()=>rej(tx.error);};
+    r.onerror=()=>rej(r.error);}));
+  await page.reload({waitUntil:'networkidle0'}); await sleep(1000);
+  const estimate=()=>page.evaluate(async()=>{
+    const e=await navigator.storage.estimate();
+    return {usage:e.usage||0,idb:e.usageDetails?.indexedDB||null};});
+  const before=await estimate();
+  for(let i=1;i<=13;i++){
+    await page.evaluate(()=>document.querySelector('.doc-card [data-action="rename"]').click());
+    await sleep(250);
+    await page.evaluate((title)=>{
+      document.querySelector('#rename-input').value=title;
+      document.querySelector('#dialog-rename button[value="ok"]').click();
+    },i%2?'Titre renommé A':'Titre renommé B');
+    await sleep(350);
+  }
+  await page.waitForFunction(()=>
+    document.querySelector('.doc-card h3')?.textContent==='Titre renommé A');
+  const after=await estimate();
+  console.log('renommage v1.4.8 estimate:',JSON.stringify({before,after}));
+  check('v1.4.8 renommage x13 gros document : estimate stable (< 1 Mo)',
+    after.usage-before.usage<1024*1024,JSON.stringify({before,after}));
+  const stored=await page.evaluate(()=>new Promise((res,rej)=>{
+    const r=indexedDB.open('lecture-page-par-page');
+    r.onsuccess=()=>{const db=r.result;
+      const tx=db.transaction(['documents','docMeta'],'readonly');const out={};
+      tx.objectStore('documents').getAll().onsuccess=e=>{
+        out.doc=e.target.result.map(d=>({title:d.title,blobSize:d.blob?.size||0,sha256:d.sha256||null}));};
+      tx.objectStore('docMeta').getAll().onsuccess=e=>{out.meta=e.target.result;};
+      tx.oncomplete=()=>res(out);};
+    r.onerror=()=>rej(r.error);}));
+  check('v1.4.8 titre dans docMeta, document/Blob non réécrits',
+    stored.doc.length===1&&stored.doc[0].title==='Ancien titre'
+    &&stored.doc[0].blobSize===12*1024*1024
+    &&stored.meta.length===1&&stored.meta[0].title==='Titre renommé A',
+    JSON.stringify(stored));
+  // Export : le nouveau titre part dans la sauvegarde.
+  const client=await page.createCDPSession();
+  fs.mkdirSync('tests/fixtures/dl-renommage',{recursive:true});
+  for(const f of fs.readdirSync('tests/fixtures/dl-renommage'))
+    fs.unlinkSync(path.join('tests/fixtures/dl-renommage',f));
+  await client.send('Page.setDownloadBehavior',
+    {behavior:'allow',downloadPath:'tests/fixtures/dl-renommage'});
+  await page.click('#btn-export-backup'); await sleep(1800);
+  const files=fs.readdirSync('tests/fixtures/dl-renommage');
+  const exported=files.length?JSON.parse(fs.readFileSync(
+    path.join('tests/fixtures/dl-renommage',files[0]),'utf8')):null;
+  check('v1.4.8 sauvegarde exporte le titre renommé',
+    exported?.documents?.[0]?.title==='Titre renommé A',
+    JSON.stringify(exported?.documents?.[0]||null));
+  // Restauration ancienne sauvegarde sans empreinte, par nouveau titre.
+  const oldBackup={app:'lecture-page-par-page',type:'progress-backup',version:2,
+    documents:[{title:'Titre renommé A',numPages:12,lastPage:2,
+      states:[{page:1,state:'read'}],bookmarks:[]}]};
+  fs.writeFileSync('tests/fixtures/backup-renommage.json',JSON.stringify(oldBackup));
+  const binput=await page.$('#backup-input');
+  await binput.uploadFile('tests/fixtures/backup-renommage.json'); await sleep(1500);
+  const data=await idbDocs(page);
+  check('v1.4.8 restauration par titre renommé compatible',
+    data.states.length===1&&data.states[0].page===1,JSON.stringify(data.states));
+  await page.$$eval('#dialog-backup button',els=>els[0].click()); await sleep(300);
+  // Suppression : aucun docMeta orphelin.
+  await page.evaluate(()=>document.querySelector('.doc-card [data-action="delete"]').click());
+  await sleep(400);
+  await page.$$eval('#dialog-delete button',els=>els.find(b=>b.value==='ok').click());
+  await page.waitForFunction(()=>document.querySelectorAll('.doc-card').length===0);
+  const metaLeft=await page.evaluate(()=>new Promise((res,rej)=>{
+    const r=indexedDB.open('lecture-page-par-page');
+    r.onsuccess=()=>{const tx=r.result.transaction('docMeta','readonly');
+      tx.objectStore('docMeta').count().onsuccess=e=>res(e.target.result);};
+    r.onerror=()=>rej(r.error);}));
+  check('v1.4.8 suppression sans docMeta orphelin',metaLeft===0,String(metaLeft));
+  check('contexte16b zéro erreur console',errors.length===0,errors.join('|'));
   await ctx.close();
 }
 
