@@ -1338,8 +1338,10 @@ const idbDocs=(page)=>page.evaluate(()=>new Promise((res,rej)=>{
     await openBadge('PDF');
   }
   const mob=await geo(); console.log('mobile v1.4.7 inchangé:',JSON.stringify(mob));
-  check('v1.4.7 mobile 390 inchangé (outils ~189, page ~338, cibles ≥44)',
-    mob.tools.h>=180&&mob.tools.h<=200&&mob.scroll.h>=330&&mob.scroll.h<=350
+  // v1.6.1 : géométrie améliorée (outils ~174, page ~350, tout visible
+  // sans chevauchement) — remplace les bornes exactes v1.4.7.
+  check('v1.6.1 mobile 390 (outils ≤185, page ≥340, cibles ≥44)',
+    mob.tools.h<=185&&mob.scroll.h>=340
     &&mob.minTarget>=44&&mob.overflow<=0,JSON.stringify(mob));
   check('contexte15 zéro erreur console',errors.length===0,errors.join('|'));
   await ctx.close();
@@ -3023,6 +3025,70 @@ const idbDocs=(page)=>page.evaluate(()=>new Promise((res,rej)=>{
   await ctxH.close();
 }
 
+
+// ===== Contexte 22 : v1.6.1 affichage police agrandie (retour réel) =====
+// Défaut 1 : « Exporter une sauvegarde complète (avec les documents) »
+// débordait des deux côtés à 390 px (nowrap, correctif ≤380 px seulement).
+// Défaut 2 : la barre d'action sticky recouvrait zoom/plein écran et le
+// statut dès que le contenu dépassait l'écran (police agrandie, barre
+// d'adresse). Mesures avant correction : bouton scrollWidth 493 > 322 px
+// à 390/150 %, chevauchement action/page-bar dans tous les cas testés.
+{
+  for(const [w,h,fs_] of [[390,844,100],[390,740,125],[390,740,150],[360,700,150],[320,640,150]]){
+    const ctx=await browser.createBrowserContext();
+    const {page,errors}=await newPage(ctx);
+    await page.setViewport({width:w,height:h,isMobile:true,hasTouch:true});
+    await page.goto(BASE,{waitUntil:'networkidle0'});
+    await page.evaluate(v=>{document.documentElement.style.fontSize=v+'%';
+      document.documentElement.dataset.theme='night';},fs_);
+    await sleep(250);
+    const lib=await page.evaluate(()=>{
+      const btns=[...document.querySelectorAll('.backup-actions .btn')];
+      return {innerW:innerWidth,scrollW:document.documentElement.scrollWidth,
+        btns:btns.map(b=>{const r=b.getBoundingClientRect();
+          return {sw:b.scrollWidth,cw:b.clientWidth,left:r.left,right:r.right,h:r.height};})};
+    });
+    check(`v1.6.1 sauvegarde sans débordement ${w}px police ${fs_}%`,
+      lib.scrollW<=lib.innerW&&lib.btns.every(b=>b.sw<=b.cw+1&&b.left>=-1&&b.right<=lib.innerW+1&&b.h>=44),
+      JSON.stringify(lib));
+    const input=await page.$('#file-input');
+    await input.uploadFile('tests/fixtures/protocole.pdf');
+    await page.waitForFunction(()=>document.querySelectorAll('.doc-card').length>=1,{timeout:15000});
+    const docBtns=await page.evaluate(()=>[...document.querySelectorAll('.doc-actions .btn')]
+      .map(b=>({sw:b.scrollWidth,cw:b.clientWidth})));
+    check(`v1.6.1 actions document sans débordement ${w}px police ${fs_}%`,
+      docBtns.every(b=>b.sw<=b.cw+1),JSON.stringify(docBtns));
+    await page.evaluate(()=>document.querySelector('.btn-resume').click());
+    await page.waitForFunction(()=>!document.querySelector('#view-reader').hidden,{timeout:15000});
+    await sleep(700);
+    const rd=await page.evaluate(()=>{
+      const g=s=>{const r=document.querySelector(s).getBoundingClientRect();
+        return {top:r.top,bottom:r.bottom,left:r.left,right:r.right};};
+      const overlap=(a,b)=>a.top<b.bottom-1&&b.top<a.bottom-1;
+      const zi=document.querySelector('#btn-zoom-in');const zr=zi.getBoundingClientRect();
+      zi.scrollIntoView({block:'center'});
+      const zr2=zi.getBoundingClientRect();
+      const hit=document.elementFromPoint(zr2.left+zr2.width/2,zr2.top+zr2.height/2);
+      const mr=document.querySelector('#btn-mark-read');
+      mr.scrollIntoView({block:'center'});const mrr=mr.getBoundingClientRect();
+      return {innerW:innerWidth,scrollW:document.documentElement.scrollWidth,
+        cover:overlap(g('.action-bar'),g('.page-bar')),
+        zoomHit:hit===zi||zi.contains(hit),
+        markVisible:mrr.top>=-1&&mrr.bottom<=innerHeight+1&&mrr.height>=44,
+        toolBtns:[...document.querySelectorAll('.tool-btn')]
+          .map(b=>({sw:b.scrollWidth,cw:b.clientWidth})),
+        actionBtns:[...document.querySelectorAll('.action-row .btn')]
+          .map(b=>({sw:b.scrollWidth,cw:b.clientWidth,h:b.getBoundingClientRect().height}))};
+    });
+    check(`v1.6.1 lecteur sans chevauchement ${w}x${h} police ${fs_}%`,
+      !rd.cover&&rd.zoomHit&&rd.markVisible&&rd.scrollW<=rd.innerW
+      &&rd.toolBtns.every(b=>b.sw<=b.cw+2)
+      &&rd.actionBtns.every(b=>b.sw<=b.cw+2&&b.h>=44),
+      JSON.stringify(rd));
+    check(`contexte22 ${w}/${fs_}% zéro erreur console`,errors.length===0,errors.join('|'));
+    await ctx.close();
+  }
+}
 
 console.log(`\n[ciblés] ${pass} réussis, ${fail} échecs`);
 if(failures.length)console.log('Échecs:',failures.join(' ; '));

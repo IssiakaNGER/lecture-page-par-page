@@ -6,7 +6,7 @@
 // sont purgés : l'origine est partagée avec d'autres projets.
 // Pour publier une mise à jour : augmenter CACHE_VERSION ci-dessous.
 
-const CACHE_VERSION = 'lppp-v25'; // v1.6.0 sauvegarde complète
+const CACHE_VERSION = 'lppp-v26'; // v1.6.1 correction d'affichage (police agrandie)
 const RUNTIME_CACHE = 'lppp-runtime-v1';
 
 const PRECACHE = [

@@ -52,6 +52,19 @@ la marques comme **lue**, et l'application te ramène toujours à la
 - **Hors ligne complet** après la première visite, **aucun compte**,
   aucune publicité, aucun suivi.
 
+## Correction d'affichage v1.6.1
+
+- **Libellés longs** : les boutons à libellé long (par exemple
+  « Exporter une sauvegarde complète (avec les documents) »)
+  passent à la ligne proprement, en toutes lettres, quelle que
+  soit la taille de police du téléphone — plus de texte coupé
+  ni de débordement hors de l'écran.
+- **Lecteur** : la zone de page absorbe la hauteur disponible
+  (barre d'adresse du navigateur, police agrandie) ; les
+  contrôles du bas ne recouvrent plus la rangée zoom/plein
+  écran ni le statut de la page, et restent toujours
+  atteignables.
+
 ## Sauvegarde complète v1.6.0
 
 - **Sauvegarde complète en option** : à côté de la sauvegarde légère de
