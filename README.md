@@ -22,7 +22,8 @@ la marques comme **lue**, et l'application te ramène toujours à la
 - **Bibliothèque** : importer PDF, Word (.docx), texte (.txt), Markdown (.md) et images de pages,
   renommer, supprimer, progression en % et pages restantes,
   badge « Terminé », bouton « Reprendre · page N ».
-- **Lecteur page par page** : page ajustée à la largeur, zoom,
+- **Lecteur page par page** : page ajustée à la largeur, zoom aux
+  boutons ou au pincement à deux doigts,
   précédent/suivant, aller à une page, statut (à lire / lue / à relire),
   plein écran avec contrôles discrets.
 - **Marquer comme lue** : un gros bouton qui marque et avance.
@@ -35,7 +36,7 @@ la marques comme **lue**, et l'application te ramène toujours à la
   « Conduite à tenir »…) avec recherche par mot-clé dans la liste
   des signets, recherche plein texte 100 % locale
   (insensible aux accents et à la casse, index en mémoire seulement),
-  liste des pages « à relire » et bouton **Sommaire** toujours
+  liste des pages « à relire » avec révision enchaînée et bouton **Sommaire** toujours
   visible — pour retrouver un protocole ou un manuel en quelques
   secondes.
 - **Marquer une plage** : restaurer d'un coup une progression déjà faite
@@ -49,6 +50,22 @@ la marques comme **lue**, et l'application te ramène toujours à la
   sur l'appareil.
 - **Hors ligne complet** après la première visite, **aucun compte**,
   aucune publicité, aucun suivi.
+
+## Révision et zoom aux doigts v1.5.0
+
+- **Révision des pages « à relire »** : depuis la liste, le bouton
+  « Relire ces pages » les enchaîne les unes après les autres.
+  Marquer une page comme lue amène directement à la suivante,
+  avec le repère « Révision : page X sur N », un résumé de fin,
+  et la possibilité de quitter à tout moment pour revenir à la
+  reprise normale sans perdre sa place.
+- **Zoom au pincement** : écarter ou rapprocher deux doigts sur
+  la page zoome et dézoome autour du point entre les doigts,
+  avec re-rendu net à la fin du geste. Le défilement à un doigt
+  et les boutons de zoom (paliers 50 % à 300 %) restent
+  inchangés et synchronisés avec le niveau atteint aux doigts.
+  Pour les formats texte, le pincement règle la taille du texte
+  sans changer la pagination.
 
 ## Retrouver un signet v1.4.11
 

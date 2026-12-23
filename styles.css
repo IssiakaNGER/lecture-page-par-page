@@ -336,9 +336,23 @@ h3 { margin-top: 0; }
   min-height: 240px;
   -webkit-overflow-scrolling: touch;
   text-align: center;
+  /* v1.5.0 : défilement à un doigt natif, pincement à deux doigts
+     géré par l'application (pas de zoom navigateur de la page). */
+  touch-action: pan-x pan-y;
 }
 #page-canvas { display: block; margin: 0 auto; background: var(--stage); filter: var(--page-filter); }
 .page-wrap { position: relative; margin: 0 auto; }
+.page-scroll.is-pinching .page-wrap { will-change: transform; }
+/* Bandeau de révision des pages « à relire » (v1.5.0) */
+.revision-bar {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; flex-wrap: wrap;
+  background: var(--banner-bg); border: 1px solid var(--banner-border);
+  color: var(--banner-ink); border-radius: var(--radius);
+  padding: 8px 8px 8px 16px; margin-bottom: 12px; font-weight: 600;
+}
+.revision-bar[hidden] { display: none; }
+.revision-quit { min-height: 44px; padding: 9px 14px; }
 .highlight-layer {
   position: absolute; inset: 0; overflow: hidden;
   pointer-events: none; z-index: 2;

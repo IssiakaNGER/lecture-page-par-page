@@ -1,4 +1,4 @@
-// Lecture page par page — v1.4.11 publique, 100 % locale.
+// Lecture page par page — v1.5.0 publique, 100 % locale.
 // Les documents et la progression vivent dans IndexedDB, sur l'appareil.
 // Aucune donnée n'est envoyée sur le réseau.
 
@@ -344,8 +344,9 @@ const app = {
   searchIndex: null,    // index texte en mémoire seulement
   highlight: null,      // surlignage recherche {docId,page,query,count,scrollPending}
   currentPage: 1,
-  zoomIndex: 2,         // voir ZOOM_STEPS
-  session: null,        // { target, done, requested } ou null
+  zoomValue: 1,         // zoom continu (boutons = paliers, pincement = libre)
+  session: null,
+  revision: null,       // { docId, queue, index, total, done } ou null        // { target, done, requested } ou null
   marking: false,       // anti double-appui sur « Marquer comme lue »
   renderTask: null,
   renderToken: 0,
@@ -366,10 +367,13 @@ const app = {
    4. sw.js       : CACHE_VERSION (incrémenter) + commentaire
    5. README.md   : section de la nouvelle version
    6. manifest.webmanifest : champ "version" s'il est présent */
-const APP_VERSION = 'v1.4.11';
+const APP_VERSION = 'v1.5.0';
 const MAX_PDF_BYTES = 300 * 1024 * 1024; // au-delà, le navigateur risque de refuser le stockage
 const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3];
-const zoom = () => ZOOM_STEPS[app.zoomIndex];
+const ZOOM_MIN = ZOOM_STEPS[0];
+const ZOOM_MAX = ZOOM_STEPS[ZOOM_STEPS.length - 1];
+const zoom = () => app.zoomValue;
+const clampZoom = (value) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, value));
 
 /* Thème Clair / Sépia / Nuit (v1.3.0) : préférence locale
    uniquement (localStorage), aucun envoi. Le thème initial est
@@ -1573,6 +1577,7 @@ function deleteDocument(doc, storedBytes) {
       app.searchIndex = null;
       app.session = null;
       updateSessionUi();
+      stopRevision();
     }
     await renderLibrary();
     toast('Document supprimé.');
@@ -1601,6 +1606,7 @@ function restartDocument(doc, onDone) {
       app.states = new Map();
       app.session = null;
       updateSessionUi();
+      stopRevision();
       app.doc.lastPage = 1;
       clearSearchHighlight();
       updateReaderUi();
@@ -1653,6 +1659,7 @@ async function openDocument(docId, startPage, { showMap = false } = {}) {
   app.doc = null;
   app.session = null;
   updateSessionUi();
+  stopRevision();
   $('search-input').value = '';
   let pdf = null;
   let derivedPages = [];
@@ -1973,16 +1980,19 @@ function updateReaderUi() {
   const { reread } = countStates(app.states);
   $('reread-count').textContent = reread ? `(${reread})` : '';
   $('fs-page-label').textContent = `${app.currentPage} / ${app.doc.numPages}`
-    + (bookmarkName ? ' 📌' : '');
+    + (bookmarkName ? ' 📌' : '')
+    + (app.revision && app.revision.docId === app.doc.id
+      ? ` · Révision ${app.revision.index + 1}/${app.revision.total}` : '');
   $('page-canvas').setAttribute('aria-label',
     `Page ${app.currentPage} sur ${app.doc.numPages} de ${app.doc.title}, ${pageStatusLabel(state)}`
     + (bookmarkName ? `, signet ${bookmarkName}` : ''));
-  $('btn-zoom-in').disabled = app.zoomIndex >= ZOOM_STEPS.length - 1;
-  $('btn-zoom-out').disabled = app.zoomIndex <= 0;
-  $('fs-zoom-in').disabled = app.zoomIndex >= ZOOM_STEPS.length - 1;
-  $('fs-zoom-out').disabled = app.zoomIndex <= 0;
+  $('btn-zoom-in').disabled = zoom() >= ZOOM_MAX - 1e-9;
+  $('btn-zoom-out').disabled = zoom() <= ZOOM_MIN + 1e-9;
+  $('fs-zoom-in').disabled = zoom() >= ZOOM_MAX - 1e-9;
+  $('fs-zoom-out').disabled = zoom() <= ZOOM_MIN + 1e-9;
   $('fs-prev').disabled = app.currentPage <= 1;
   $('fs-next').disabled = app.currentPage >= app.doc.numPages;
+  updateRevisionUi();
 }
 
 // Écrit d'abord en base, puis en mémoire. Retourne true seulement
@@ -2023,7 +2033,31 @@ async function markCurrentAsReadInner() {
   const wasRead = app.states.get(page) === 'read';
   const wasComplete = firstUnreadPage(app.doc.numPages, app.states) === null;
   const saved = await setPageState(page, 'read');
-  if (!saved) return; // ni comptage de session, ni avance de page
+  if (!saved) return; // ni comptage, ni avance (révision inchangée)
+
+  // Révision des pages « à relire » : enchaîner directement sur la
+  // suivante encore « à relire », sans repasser par la liste.
+  if (app.revision && app.revision.docId === app.doc.id
+      && app.revision.queue[app.revision.index] === page) {
+    app.revision.done += 1;
+    let nextIndex = app.revision.index + 1;
+    while (nextIndex < app.revision.queue.length
+        && app.states.get(app.revision.queue[nextIndex]) !== 'reread') {
+      nextIndex += 1; // page déjà traitée entre-temps (plage, etc.)
+    }
+    if (nextIndex < app.revision.queue.length) {
+      app.revision.index = nextIndex;
+      updateRevisionUi();
+      updateReaderUi();
+      await goToPage(app.revision.queue[nextIndex]);
+      return;
+    }
+    const { done, total } = app.revision;
+    stopRevision();
+    updateReaderUi();
+    showRevisionSummary(done, total);
+    return;
+  }
 
   if (app.session && !wasRead) {
     app.session.done += 1;
@@ -2049,6 +2083,7 @@ async function markCurrentAsReadInner() {
     app.session = null;
     updateSessionUi();
     const resume = firstUnreadPage(app.doc.numPages, app.states);
+    $('session-title').textContent = 'Session terminée 🎉';
     $('session-summary-text').textContent = resume
       ? `${target} page${target > 1 ? 's' : ''} lue${target > 1 ? 's' : ''}. ` +
         (isLast ? 'Dernière page du livre. Bravo ! ' : '') +
@@ -2090,8 +2125,89 @@ function updateSessionUi() {
   }
 }
 
+/* ---------- Révision des pages « à relire » (v1.5.0) ----------
+   File figée au départ ; marquer une page comme lue enchaîne sur
+   la suivante. Quitter ramène à la reprise normale (première page
+   non lue) : la place de lecture linéaire n'est jamais perdue. */
+function updateRevisionUi() {
+  const bar = $('revision-bar');
+  if (!bar) return;
+  const active = Boolean(app.revision && app.doc
+    && app.revision.docId === app.doc.id);
+  bar.hidden = !active;
+  if (active) {
+    $('revision-label').textContent =
+      `🔖 Révision : page ${app.revision.index + 1} sur ${app.revision.total}`
+      + ` (page ${app.revision.queue[app.revision.index]} du document)`;
+  }
+}
+
+function stopRevision() {
+  app.revision = null;
+  updateRevisionUi();
+}
+
+async function startRevision(pages) {
+  if (!app.doc || !pages.length) return;
+  const hadSession = Boolean(app.session);
+  if (hadSession) { app.session = null; updateSessionUi(); }
+  app.revision = {
+    docId: app.doc.id, queue: [...pages], index: 0,
+    total: pages.length, done: 0,
+  };
+  updateRevisionUi();
+  showView('reader');
+  await goToPage(pages[0]);
+  updateReaderUi();
+  toast(`Révision : ${pages.length} page${pages.length > 1 ? 's' : ''} à relire, `
+    + 'les unes après les autres. Marque chaque page comme lue pour passer à la suivante.'
+    + (hadSession ? ' Petite session arrêtée.' : ''), 5500);
+}
+
+async function quitRevision() {
+  if (!app.revision || !app.doc) return;
+  stopRevision();
+  const resume = firstUnreadPage(app.doc.numPages, app.states);
+  if (resume && resume !== app.currentPage) await goToPage(resume);
+  updateReaderUi();
+  toast(resume
+    ? `Révision arrêtée. Tu reprends ta lecture normale à la page ${resume}.`
+    : 'Révision arrêtée. Toutes les pages sont lues. Bravo !', 4500);
+}
+
+function showRevisionSummary(done, total) {
+  const resume = firstUnreadPage(app.doc.numPages, app.states);
+  const remaining = countStates(app.states).reread;
+  $('session-title').textContent = 'Révision terminée 🎉';
+  $('session-summary-text').textContent =
+    `${done} page${done > 1 ? 's' : ''} relue${done > 1 ? 's' : ''} sur ${total}. `
+    + (remaining
+      ? `Il reste ${remaining} page${remaining > 1 ? 's' : ''} « à relire » dans ce document. `
+      : 'Il ne reste aucune page « à relire ». ')
+    + (resume
+      ? `Tu reprendras ta lecture normale à la page ${resume}.`
+      : 'Et le livre est terminé. Bravo !');
+  const dialog = $('dialog-session');
+  dialog.returnValue = '';
+  dialog.showModal();
+  dialog.onclose = async () => {
+    if (dialog.returnValue === 'map') {
+      renderMap();
+      showView('map');
+    } else if (dialog.returnValue === 'library') {
+      exitFullscreen();
+      renderLibrary();
+      showView('library');
+    } else if (resume && resume !== app.currentPage) {
+      await goToPage(resume);
+    }
+  };
+}
+
 async function startSession(requested) {
   if (!app.doc) return;
+  const hadRevision = Boolean(app.revision);
+  if (hadRevision) stopRevision();
   if (app.session && (app.session.requested || app.session.target) === requested) {
     app.session = null;
     updateSessionUi();
@@ -2111,6 +2227,7 @@ async function startSession(requested) {
   }
 
   const target = Math.min(requested, remaining);
+  const revisionNote = hadRevision ? ' Révision arrêtée.' : '';
   app.session = { target, done: 0, requested };
   updateSessionUi();
   const resume = firstUnreadPage(app.doc.numPages, app.states);
@@ -2123,9 +2240,9 @@ async function startSession(requested) {
       + `« à relire ». Bonne relecture !`, 5000);
   } else if (target < requested) {
     toast(`Il ne reste que ${remaining} page${remaining > 1 ? 's' : ''} : `
-      + `session de ${target} page${target > 1 ? 's' : ''}. Bonne lecture !`, 5000);
+      + `session de ${target} page${target > 1 ? 's' : ''}. Bonne lecture !` + revisionNote, 5000);
   } else {
-    toast(`Petite session de ${target} page${target > 1 ? 's' : ''}. Bonne lecture !`);
+    toast(`Petite session de ${target} page${target > 1 ? 's' : ''}. Bonne lecture !` + revisionNote);
   }
 }
 
@@ -2163,13 +2280,15 @@ function markRangeDialog() {
       && firstUnreadPage(app.doc.numPages, app.states) === null;
     if (nowComplete) {
       if (app.session) { app.session = null; updateSessionUi(); }
+      stopRevision();
       toast('Livre terminé 🎉 Toutes les pages sont lues. Bravo !', 5000);
-    } else if (app.session) {
+    } else if (app.session || app.revision) {
       app.session = null;
       updateSessionUi();
+      stopRevision();
       toast(start === end
-        ? `Page ${start} ${state ? 'marquée comme lue' : 'démarquée'}. Session arrêtée (plage modifiée).`
-        : `Pages ${start} à ${end} ${state ? 'marquées comme lues' : 'démarquées'}. Session arrêtée (plage modifiée).`, 6000);
+        ? `Page ${start} ${state ? 'marquée comme lue' : 'démarquée'}. Session et révision arrêtées (plage modifiée).`
+        : `Pages ${start} à ${end} ${state ? 'marquées comme lues' : 'démarquées'}. Session et révision arrêtées (plage modifiée).`, 6000);
     } else {
       toast(start === end
         ? `Page ${start} ${state ? 'marquée comme lue' : 'démarquée'}.`
@@ -2244,6 +2363,7 @@ function openReferenceDialog(title, { searchMode = false, bookmarkMode = false }
   $('reference-status').textContent = '';
   $('reference-list').innerHTML = '';
   $('btn-reference-bookmarks').hidden = true;
+  $('btn-reference-reread').hidden = true;
   const dialog = $('dialog-reference');
   if (!dialog.open) dialog.showModal();
   if (searchMode) setTimeout(() => $('search-input').focus(), 50);
@@ -2372,6 +2492,10 @@ function openRereadList() {
   $('reference-status').textContent = items.length
     ? `${items.length} page${items.length > 1 ? 's' : ''} à relire.`
     : '';
+  const rereadBtn = $('btn-reference-reread');
+  rereadBtn.hidden = !items.length;
+  rereadBtn.textContent = items.length > 1
+    ? '🔖 Relire ces pages' : '🔖 Relire cette page';
   renderReferenceItems(items,
     'Aucune page « à relire ». Marque une page avec le bouton « 🔖 Marquer à relire » pour la retrouver ici.');
 }
@@ -3728,7 +3852,7 @@ async function importBackup(file) {
       continue;
     }
     Object.assign(match, updatedDoc);
-    if (app.session && app.doc && app.doc.id === match.id) { app.session = null; updateSessionUi(); }
+    if (app.doc && app.doc.id === match.id) { app.session = null; updateSessionUi(); stopRevision(); }
     if (app.doc && app.doc.id === match.id) {
       app.doc.lastPage = updatedDoc.lastPage;
       app.states = new Map(validStates.map((st) => [st.page, st.state]));
@@ -3911,6 +4035,7 @@ function bindEvents() {
     await exitFullscreen();
     app.session = null;
     updateSessionUi();
+    stopRevision();
     await renderLibrary();
     showView('library');
   });
@@ -3960,8 +4085,15 @@ function bindEvents() {
     $('goto-input').blur();
   });
 
+  // Boutons : palier suivant/précédent depuis le zoom courant,
+  // y compris un niveau libre atteint au pincement.
   const zoomBy = (delta) => {
-    app.zoomIndex = Math.min(Math.max(0, app.zoomIndex + delta), ZOOM_STEPS.length - 1);
+    const current = zoom();
+    const next = delta > 0
+      ? ZOOM_STEPS.find((step) => step > current + 1e-9)
+      : [...ZOOM_STEPS].reverse().find((step) => step < current - 1e-9);
+    if (next === undefined) return;
+    app.zoomValue = next;
     updateReaderUi();
     renderCurrentPage().catch(reportUnexpected);
   };
@@ -3969,6 +4101,89 @@ function bindEvents() {
   $('btn-zoom-out').addEventListener('click', () => zoomBy(-1));
   $('fs-zoom-in').addEventListener('click', () => { zoomBy(1); showFsControls(); });
   $('fs-zoom-out').addEventListener('click', () => { zoomBy(-1); showFsControls(); });
+
+  /* Pincement à deux doigts (v1.5.0) : aperçu transformé centré
+     entre les doigts pendant le geste, puis re-rendu net à
+     l'échelle finale (PDF/images) ou taille de texte finale
+     (TXT/MD/DOCX, pagination stable inchangée). Le défilement à
+     un doigt reste natif (touch-action: pan-x pan-y). */
+  const pageScroll = $('page-scroll');
+  const touchPointers = new Map();
+  let pinch = null;
+  let suppressPageClickUntil = 0;
+  const pinchGeometry = () => {
+    const [a, b] = [...touchPointers.values()];
+    return {
+      dist: Math.hypot(a.x - b.x, a.y - b.y),
+      midX: (a.x + b.x) / 2,
+      midY: (a.y + b.y) / 2,
+    };
+  };
+  pageScroll.addEventListener('pointerdown', (event) => {
+    if (event.pointerType !== 'touch' || !app.doc) return;
+    touchPointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (touchPointers.size === 2 && !pinch) {
+      const geo = pinchGeometry();
+      if (geo.dist < 10) return;
+      const rect = pageScroll.getBoundingClientRect();
+      const wrap = $('page-wrap');
+      const wrapRect = wrap.getBoundingClientRect();
+      pinch = {
+        startDist: geo.dist,
+        startZoom: zoom(),
+        targetZoom: zoom(),
+        midOffsetX: geo.midX - rect.left,
+        midOffsetY: geo.midY - rect.top,
+        fracX: pageScroll.scrollWidth
+          ? (pageScroll.scrollLeft + geo.midX - rect.left) / pageScroll.scrollWidth : 0.5,
+        fracY: pageScroll.scrollHeight
+          ? (pageScroll.scrollTop + geo.midY - rect.top) / pageScroll.scrollHeight : 0,
+      };
+      wrap.style.transformOrigin =
+        `${geo.midX - wrapRect.left}px ${geo.midY - wrapRect.top}px`;
+      pageScroll.classList.add('is-pinching');
+    }
+  });
+  pageScroll.addEventListener('pointermove', (event) => {
+    if (!touchPointers.has(event.pointerId)) return;
+    touchPointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (!pinch || touchPointers.size < 2) return;
+    event.preventDefault();
+    const geo = pinchGeometry();
+    pinch.targetZoom = clampZoom(pinch.startZoom * (geo.dist / pinch.startDist));
+    $('page-wrap').style.transform =
+      `scale(${pinch.targetZoom / pinch.startZoom})`;
+    $('zoom-label').textContent = `${Math.round(pinch.targetZoom * 100)} %`;
+  });
+  const endPinchPointer = (event) => {
+    if (!touchPointers.has(event.pointerId)) return;
+    touchPointers.delete(event.pointerId);
+    if (!pinch || touchPointers.size >= 2) return;
+    const { targetZoom, fracX, fracY, midOffsetX, midOffsetY } = pinch;
+    pinch = null;
+    const wrap = $('page-wrap');
+    wrap.style.transform = '';
+    wrap.style.transformOrigin = '';
+    pageScroll.classList.remove('is-pinching');
+    suppressPageClickUntil = Date.now() + 350;
+    if (Math.abs(targetZoom - zoom()) <= 1e-9) {
+      updateReaderUi();
+      return;
+    }
+    app.zoomValue = targetZoom;
+    updateReaderUi();
+    // Re-rendu net, puis le point entre les doigts reste sous les doigts.
+    renderCurrentPage().then(() => {
+      pageScroll.scrollLeft = Math.max(0,
+        fracX * pageScroll.scrollWidth - midOffsetX);
+      pageScroll.scrollTop = Math.max(0,
+        fracY * pageScroll.scrollHeight - midOffsetY);
+    }).catch(reportUnexpected);
+  };
+  pageScroll.addEventListener('pointerup', endPinchPointer);
+  pageScroll.addEventListener('pointercancel', endPinchPointer);
+  // Safari iOS : empêcher le zoom navigateur de la page entière.
+  pageScroll.addEventListener('gesturestart', (event) => event.preventDefault());
 
   $('btn-mark-read').addEventListener('click', markCurrentAsRead);
   $('fs-mark-read').addEventListener('click', async () => {
@@ -3999,6 +4214,17 @@ function bindEvents() {
   $('btn-bookmarks').addEventListener('click', openBookmarksList);
   $('btn-map-bookmarks').addEventListener('click', openBookmarksList);
   $('btn-reread-list').addEventListener('click', openRereadList);
+  $('btn-reference-reread').addEventListener('click', async () => {
+    const pages = [...app.states.entries()]
+      .filter(([, state]) => state === 'reread')
+      .map(([page]) => page).sort((a, b) => a - b);
+    $('dialog-reference').close();
+    await exitFullscreen();
+    await startRevision(pages);
+  });
+  $('btn-revision-quit').addEventListener('click', () => {
+    quitRevision().catch(reportUnexpected);
+  });
   $('btn-outline').addEventListener('click', openOutlineList);
   $('btn-reference-bookmarks').addEventListener('click', openBookmarksList);
   $('bookmark-filter-form').addEventListener('submit', (event) => {
@@ -4030,6 +4256,7 @@ function bindEvents() {
   // Un appui sur la page affiche/masque les contrôles en plein écran.
   $('fs-controls').addEventListener('focusin', () => showFsControls());
   $('page-scroll').addEventListener('click', (event) => {
+    if (Date.now() < suppressPageClickUntil) return; // fin de pincement
     if (event.target.closest('a')) return;
     if (!isFullscreenLike()) return;
     const controls = $('fs-controls');

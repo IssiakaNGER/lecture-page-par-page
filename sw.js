@@ -6,7 +6,7 @@
 // sont purgés : l'origine est partagée avec d'autres projets.
 // Pour publier une mise à jour : augmenter CACHE_VERSION ci-dessous.
 
-const CACHE_VERSION = 'lppp-v23'; // v1.4.11 retrouver un signet
+const CACHE_VERSION = 'lppp-v24'; // v1.5.0 révision et zoom aux doigts
 const RUNTIME_CACHE = 'lppp-runtime-v1';
 
 const PRECACHE = [

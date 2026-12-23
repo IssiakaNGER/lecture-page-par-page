@@ -2118,6 +2118,303 @@ const idbDocs=(page)=>page.evaluate(()=>new Promise((res,rej)=>{
   await ctx.close();
 }
 
+
+// ===== Contexte 20 : révision + zoom aux doigts v1.5.0 =====
+{
+  const ctx=await browser.createBrowserContext(); const {page,errors}=await newPage(ctx);
+  await page.goto(BASE,{waitUntil:'networkidle0'});
+  const input=await page.$('#file-input');
+  await input.uploadFile('tests/fixtures/livre-a.pdf','tests/fixtures/livre.txt');
+  await page.waitForFunction(()=>document.querySelectorAll('.doc-card').length===2);
+  let data=await idbDocs(page);
+  const pdfDoc=data.docs.find(d=>d.numPages===12);
+  const txtDoc=data.docs.find(d=>d.id!==pdfDoc.id);
+  const seedStates=(docId,map)=>page.evaluate((docId,map)=>new Promise((res,rej)=>{
+    const r=indexedDB.open('lecture-page-par-page');
+    r.onsuccess=()=>{const db=r.result;
+      const tx=db.transaction('pageStates','readwrite');
+      const store=tx.objectStore('pageStates');
+      const keys=store.index('byDoc').getAllKeys(docId);
+      keys.onsuccess=()=>{for(const k of keys.result)store.delete(k);
+        for(const [pg,st] of Object.entries(map))
+          store.put({docId,page:Number(pg),state:st});};
+      tx.oncomplete=res;tx.onerror=()=>rej(tx.error);};
+    r.onerror=()=>rej(r.error);}),docId,map);
+  const openCard=async(badge)=>{await page.evaluate((badge)=>{
+      const card=[...document.querySelectorAll('.doc-card')]
+        .find(e=>e.querySelector('.format-badge')?.textContent===badge);
+      card.querySelector('[data-action="resume"]').click();},badge);
+    await page.waitForFunction(()=>!document.querySelector('#view-reader').hidden);
+    await sleep(1100);};
+  const readerState=()=>page.evaluate(()=>({
+    page:Number(document.querySelector('#goto-input').value),
+    barHidden:document.querySelector('#revision-bar').hidden,
+    bar:document.querySelector('#revision-label').textContent,
+    quitH:document.querySelector('#btn-revision-quit').getBoundingClientRect().height,
+    sessionHidden:document.querySelector('#session-progress').hidden,
+    zoom:document.querySelector('#zoom-label').textContent.trim(),
+    canvasW:parseFloat(document.querySelector('#page-canvas').style.width)||0,
+    transform:document.querySelector('#page-wrap').style.transform,
+    touchAction:getComputedStyle(document.querySelector('#page-scroll')).touchAction,
+    overflow:document.documentElement.scrollWidth-innerWidth,
+    toast:document.querySelector('#toast').textContent,
+  }));
+  const pinch=async(d1,d2)=>{await page.evaluate((d1,d2)=>{
+      const el=document.querySelector('#page-scroll');
+      const r=el.getBoundingClientRect();
+      const cx=r.left+r.width/2, cy=r.top+Math.min(200,r.height/2);
+      const ev=(type,id,x,y)=>el.dispatchEvent(new PointerEvent(type,
+        {pointerId:id,pointerType:'touch',isPrimary:id===1,
+         clientX:x,clientY:y,bubbles:true,cancelable:true}));
+      ev('pointerdown',1,cx-d1/2,cy); ev('pointerdown',2,cx+d1/2,cy);
+      ev('pointermove',1,cx-(d1+d2)/4,cy); ev('pointermove',2,cx+(d1+d2)/4,cy);
+      ev('pointermove',1,cx-d2/2,cy); ev('pointermove',2,cx+d2/2,cy);
+      ev('pointerup',1,cx-d2/2,cy); ev('pointerup',2,cx+d2/2,cy);
+    },d1,d2); await sleep(1100);};
+
+  // --- Révision complète : 2 pages à relire non consécutives ---
+  await seedStates(pdfDoc.id,{1:'read',2:'read',3:'read',4:'read',5:'read',
+    6:'read',7:'read',8:'reread',9:'read',10:'reread'});
+  await page.reload({waitUntil:'networkidle0'}); await sleep(700);
+  await openCard('PDF');
+  let st=await readerState();
+  check('v1.5.0 reprise normale page 8 avant révision',st.page===8,JSON.stringify(st));
+  await page.click('#btn-reread-list'); await sleep(400);
+  st=await page.evaluate(()=>({
+    btnHidden:document.querySelector('#btn-reference-reread').hidden,
+    btn:document.querySelector('#btn-reference-reread').textContent,
+    items:[...document.querySelectorAll('.reference-item')].map(e=>e.textContent)}));
+  check('v1.5.0 bouton « Relire ces pages » dans la liste',
+    !st.btnHidden&&st.btn.includes('Relire ces pages')&&st.items.length===2,
+    JSON.stringify(st));
+  await page.click('#btn-reference-reread'); await sleep(900);
+  st=await readerState();
+  check('v1.5.0 révision démarre page 8, repère 1 sur 2',
+    st.page===8&&!st.barHidden&&st.bar.includes('Révision : page 1 sur 2')
+    &&st.bar.includes('page 8'),JSON.stringify(st));
+  await page.click('#btn-mark-read'); await sleep(900);
+  st=await readerState();
+  check('v1.5.0 enchaînement direct page 8 -> 10, repère 2 sur 2',
+    st.page===10&&st.bar.includes('Révision : page 2 sur 2'),JSON.stringify(st));
+  await page.click('#btn-mark-read'); await sleep(900);
+  st=await page.evaluate(()=>({
+    title:document.querySelector('#session-title').textContent,
+    text:document.querySelector('#session-summary-text').textContent,
+    open:document.querySelector('#dialog-session').open}));
+  check('v1.5.0 résumé de fin de révision',
+    st.open&&st.title.includes('Révision terminée')
+    &&st.text.includes('2 pages relues sur 2')
+    &&st.text.includes('aucune page « à relire »')
+    &&st.text.includes('page 11'),JSON.stringify(st));
+  await page.$$eval('#dialog-session button',
+    els=>els.find(b=>b.value==='continue').click()); await sleep(800);
+  st=await readerState();
+  check('v1.5.0 après révision reprise normale page 11, bandeau fermé',
+    st.page===11&&st.barHidden,JSON.stringify(st));
+  data=await idbDocs(page);
+  check('v1.5.0 pages révisées enregistrées lues',
+    [8,10].every(pg=>data.states.some(s=>s.docId===pdfDoc.id&&s.page===pg&&s.state==='read')),
+    JSON.stringify(data.states));
+
+  // --- Conflit session, démarquage, quitter, reprise préservée ---
+  await page.click('#btn-back-library'); await sleep(500);
+  await seedStates(pdfDoc.id,{1:'read',3:'read',4:'read',5:'reread',
+    6:'read',7:'reread'});
+  await openCard('PDF'); // reprise normale = page 2
+  await page.$$eval('[data-session="3"]',els=>els[0].click()); await sleep(500);
+  await page.click('#btn-reread-list'); await sleep(400);
+  await page.click('#btn-reference-reread'); await sleep(900);
+  st=await readerState();
+  check('v1.5.0 révision arrête la petite session (pas de conflit)',
+    st.page===5&&st.sessionHidden&&st.bar.includes('page 1 sur 2')
+    &&st.toast.includes('Petite session arrêtée'),JSON.stringify(st));
+  await page.click('#btn-unmark'); await sleep(500);
+  st=await readerState();
+  check('v1.5.0 démarquer pendant la révision la conserve',
+    st.page===5&&!st.barHidden,JSON.stringify(st));
+  await page.click('#btn-reread'); await sleep(500);
+  await page.click('#btn-mark-read'); await sleep(900);
+  st=await readerState();
+  check('v1.5.0 re-marquée à relire puis lue : enchaîne page 7',
+    st.page===7&&st.bar.includes('page 2 sur 2'),JSON.stringify(st));
+  await page.click('#btn-revision-quit'); await sleep(900);
+  st=await readerState();
+  check('v1.5.0 quitter ramène à la reprise normale page 2',
+    st.page===2&&st.barHidden&&st.toast.includes('Révision arrêtée'),
+    JSON.stringify(st));
+
+  // --- Échec de stockage : révision inchangée ---
+  await page.click('#btn-reread-list'); await sleep(400);
+  await page.click('#btn-reference-reread'); await sleep(900);
+  st=await readerState();
+  check('v1.5.0 révision relancée sur la page restante (7)',
+    st.page===7&&st.bar.includes('page 1 sur 1'),JSON.stringify(st));
+  await page.evaluate(()=>{window.__origPut=IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put=function(...a){
+      if(this.name==='pageStates')
+        throw new DOMException('quota simulé','QuotaExceededError');
+      return window.__origPut.apply(this,a);};});
+  await page.click('#btn-mark-read'); await sleep(700);
+  st=await readerState();
+  check('v1.5.0 échec stockage : ni avance ni fin de révision',
+    st.page===7&&!st.barHidden&&st.toast.includes('Impossible d\'enregistrer'),
+    JSON.stringify(st));
+  await page.evaluate(()=>{IDBObjectStore.prototype.put=window.__origPut;});
+  await page.click('#btn-mark-read'); await sleep(900);
+  st=await page.evaluate(()=>({
+    title:document.querySelector('#session-title').textContent,
+    text:document.querySelector('#session-summary-text').textContent,
+    open:document.querySelector('#dialog-session').open}));
+  check('v1.5.0 révision 1 page : résumé singulier',
+    st.open&&st.text.includes('1 page relue sur 1'),JSON.stringify(st));
+  await page.$$eval('#dialog-session button',
+    els=>els.find(b=>b.value==='continue').click()); await sleep(700);
+
+  // --- Beaucoup de pages + géométrie 320px / police 125 % ---
+  await page.click('#btn-back-library'); await sleep(500);
+  await seedStates(pdfDoc.id,Object.fromEntries(
+    Array.from({length:10},(_,i)=>[i+1,'reread'])));
+  await openCard('PDF');
+  await page.setViewport({width:320,height:700,isMobile:true,hasTouch:true});
+  await page.evaluate(()=>{document.documentElement.style.fontSize='20px';});
+  await page.click('#btn-reread-list'); await sleep(400);
+  await page.click('#btn-reference-reread'); await sleep(900);
+  for(let i=0;i<3;i++){await page.click('#btn-mark-read'); await sleep(800);}
+  st=await readerState();
+  check('v1.5.0 révision 10 pages : enchaînement et repère 4 sur 10',
+    st.page===4&&st.bar.includes('page 4 sur 10'),JSON.stringify(st));
+  check('v1.5.0 bandeau révision 320px/125% sans débordement, cible >=44',
+    st.overflow<=0&&st.quitH>=44,JSON.stringify(st));
+  await page.click('#btn-revision-quit'); await sleep(800);
+  await page.evaluate(()=>{document.documentElement.style.fontSize='';});
+  await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
+  await sleep(600);
+
+  // --- Pincement PDF + surlignage aligné + boutons synchronisés ---
+  await page.click('#btn-search'); await sleep(500);
+  await page.type('#search-input','Alpha');
+  await page.$$eval('#search-form button',els=>els[0].click());
+  await page.waitForFunction(()=>document.querySelectorAll('.reference-item').length>=1,
+    {timeout:20000});
+  await page.$$eval('.reference-item',els=>els[0].click()); await sleep(1200);
+  const hlBefore=await page.evaluate(()=>{
+    const c=document.querySelector('#page-canvas').getBoundingClientRect();
+    const h=document.querySelector('.search-highlight')?.getBoundingClientRect();
+    return h?{relX:(h.left-c.left)/c.width,relW:h.width/c.width}:null;});
+  st=await readerState();
+  check('v1.5.0 avant pincement zoom 100%, touch-action pan-x pan-y',
+    st.zoom==='100 %'&&st.touchAction==='pan-x pan-y'&&!!hlBefore,
+    JSON.stringify({st,hlBefore}));
+  const canvasBefore=st.canvasW;
+  await pinch(100,180);
+  st=await readerState();
+  const hlAfter=await page.evaluate(()=>{
+    const c=document.querySelector('#page-canvas').getBoundingClientRect();
+    const h=document.querySelector('.search-highlight')?.getBoundingClientRect();
+    return h?{relX:(h.left-c.left)/c.width,relW:h.width/c.width,
+      inside:h.left>=c.left-2&&h.right<=c.right+2}:null;});
+  check('v1.5.0 pincement avant : 180%, page re-rendue nette (largeur x1,8)',
+    st.zoom==='180 %'&&Math.abs(st.canvasW/canvasBefore-1.8)<0.03
+    &&st.transform==='',JSON.stringify(st));
+  check('v1.5.0 surlignage toujours aligné après pincement',
+    !!hlAfter&&hlAfter.inside
+    &&Math.abs(hlAfter.relX-hlBefore.relX)<0.02
+    &&Math.abs(hlAfter.relW-hlBefore.relW)<0.02,
+    JSON.stringify({hlBefore,hlAfter}));
+  await page.click('#btn-zoom-in'); await sleep(900);
+  st=await readerState();
+  check('v1.5.0 bouton + depuis 180% -> palier 200%',st.zoom==='200 %',st.zoom);
+  await page.click('#btn-zoom-out'); await sleep(900);
+  st=await readerState();
+  check('v1.5.0 bouton - depuis 200% -> palier 150%',st.zoom==='150 %',st.zoom);
+  await pinch(200,100);
+  st=await readerState();
+  check('v1.5.0 pincement arrière : 150% -> 75%',st.zoom==='75 %',st.zoom);
+  await pinch(50,600);
+  st=await page.evaluate(()=>({zoom:document.querySelector('#zoom-label').textContent.trim(),
+    inDisabled:document.querySelector('#btn-zoom-in').disabled}));
+  check('v1.5.0 pincement borné à 300%, bouton + désactivé',
+    st.zoom==='300 %'&&st.inDisabled,JSON.stringify(st));
+  await pinch(600,20);
+  st=await page.evaluate(()=>({zoom:document.querySelector('#zoom-label').textContent.trim(),
+    outDisabled:document.querySelector('#btn-zoom-out').disabled}));
+  check('v1.5.0 pincement borné à 50%, bouton - désactivé',
+    st.zoom==='50 %'&&st.outDisabled,JSON.stringify(st));
+  // Un doigt : aucun zoom, aucun transform (défilement natif conservé).
+  await page.evaluate(()=>{const el=document.querySelector('#page-scroll');
+    const r=el.getBoundingClientRect();
+    const ev=(type,y)=>el.dispatchEvent(new PointerEvent(type,
+      {pointerId:7,pointerType:'touch',isPrimary:true,
+       clientX:r.left+100,clientY:y,bubbles:true,cancelable:true}));
+    ev('pointerdown',r.top+300); ev('pointermove',r.top+150); ev('pointerup',r.top+150);});
+  await sleep(500);
+  st=await readerState();
+  check('v1.5.0 un doigt ne zoome pas',st.zoom==='50 %'&&st.transform==='',st.zoom);
+  // Changement de page : zoom conservé, repart en haut.
+  await page.click('#btn-zoom-in'); await sleep(800); // 75%
+  await page.click('#btn-next'); await sleep(1100);
+  st=await page.evaluate(()=>({zoom:document.querySelector('#zoom-label').textContent.trim(),
+    scrollTop:document.querySelector('#page-scroll').scrollTop,
+    page:Number(document.querySelector('#goto-input').value)}));
+  check('v1.5.0 page suivante : zoom conservé, haut de page',
+    st.zoom==='75 %'&&st.scrollTop===0,JSON.stringify(st));
+  // Plein écran + nuit : pincement fonctionnel, filtre conservé.
+  await page.click('#view-reader [data-theme-choice="night"]'); await sleep(400);
+  await page.click('#btn-fullscreen'); await sleep(700);
+  await pinch(100,200);
+  st=await page.evaluate(()=>({zoom:document.querySelector('#zoom-label').textContent.trim(),
+    filter:getComputedStyle(document.querySelector('#page-canvas')).filter,
+    fs:!!document.fullscreenElement||document.body.classList.contains('immersive')}));
+  check('v1.5.0 pincement en plein écran nuit : 75% -> 150%, page inversée',
+    st.zoom==='150 %'&&st.filter.includes('invert'),JSON.stringify(st));
+  await page.evaluate(()=>document.querySelector('#fs-exit').click());
+  await sleep(600);
+  await page.click('#view-reader [data-theme-choice="light"]'); await sleep(300);
+
+  // --- Texte : pincement = taille de texte, révision aussi ---
+  await page.click('#btn-back-library'); await sleep(500);
+  await seedStates(txtDoc.id,{2:'reread',4:'reread'});
+  await openCard('Texte');
+  // Zoom global hérité du PDF (150%) : revenir à 100% par les boutons.
+  await page.click('#btn-zoom-out'); await sleep(700);
+  await page.click('#btn-zoom-out'); await sleep(700);
+  const fontBefore=await page.$eval('#derived-page',
+    e=>parseFloat(getComputedStyle(e).fontSize));
+  await pinch(100,200);
+  const fontAfter=await page.$eval('#derived-page',
+    e=>parseFloat(getComputedStyle(e).fontSize));
+  st=await readerState();
+  check('v1.5.0 pincement texte : police x2, zoom 200%',
+    st.zoom==='200 %'&&Math.abs(fontAfter/fontBefore-2)<0.05,
+    JSON.stringify({fontBefore,fontAfter,zoom:st.zoom}));
+  await page.click('#btn-reread-list'); await sleep(400);
+  await page.click('#btn-reference-reread'); await sleep(900);
+  st=await readerState();
+  check('v1.5.0 révision texte démarre page 2',st.page===2&&!st.barHidden,
+    JSON.stringify(st));
+  await page.click('#btn-mark-read'); await sleep(900);
+  st=await readerState();
+  check('v1.5.0 révision texte enchaîne page 4',
+    st.page===4&&st.bar.includes('page 2 sur 2'),JSON.stringify(st));
+  await page.click('#btn-revision-quit'); await sleep(800);
+  st=await readerState();
+  check('v1.5.0 quitter révision texte : reprise page 1',
+    st.page===1&&st.barHidden,JSON.stringify(st));
+  // Changement de livre pendant révision : pas d'état fantôme.
+  await page.click('#btn-reread-list'); await sleep(400);
+  await page.click('#btn-reference-reread'); await sleep(900);
+  await page.click('#btn-back-library'); await sleep(500);
+  await openCard('PDF');
+  st=await readerState();
+  check('v1.5.0 changement de livre : bandeau révision absent',
+    st.barHidden,JSON.stringify(st));
+  const realErrors=errors.filter(e=>!/quota/i.test(e));
+  check('contexte20 zéro erreur console (hors quota simulé)',
+    realErrors.length===0,realErrors.join('|'));
+  await ctx.close();
+}
+
+
 console.log(`\n[ciblés] ${pass} réussis, ${fail} échecs`);
 if(failures.length)console.log('Échecs:',failures.join(' ; '));
 await browser.close(); server.close(); process.exit(fail?1:0);
