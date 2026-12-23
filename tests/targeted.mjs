@@ -126,7 +126,7 @@ const idbDocs=(page)=>page.evaluate(()=>new Promise((res,rej)=>{
   const client=await page.createCDPSession();
   fs.mkdirSync('tests/fixtures/dl2',{recursive:true});
   await client.send('Page.setDownloadBehavior',{behavior:'allow',downloadPath:'tests/fixtures/dl2'});
-  await page.click('#btn-export-backup'); await sleep(1500);
+  await page.evaluate(()=>document.querySelector('#btn-export-backup').click()); await sleep(1500);
   card=await page.$eval('#backup-last',e=>e.textContent);
   check('date affichée après export', card.includes('Dernière sauvegarde'), card);
   await page.evaluate(()=>localStorage.setItem('lppp-last-backup-at',String(Date.now()-40*24*3600*1000)));
@@ -499,7 +499,7 @@ const idbDocs=(page)=>page.evaluate(()=>new Promise((res,rej)=>{
   fs.mkdirSync('tests/fixtures/dl',{recursive:true});
   await client.send('Page.setDownloadBehavior',{behavior:'allow',downloadPath:'tests/fixtures/dl'});
   for(const f of fs.readdirSync('tests/fixtures/dl')) fs.unlinkSync('tests/fixtures/dl/'+f);
-  await page.click('#btn-export-backup'); await sleep(1600);
+  await page.evaluate(()=>document.querySelector('#btn-export-backup').click()); await sleep(1600);
   const dl=fs.readdirSync('tests/fixtures/dl');
   const backup=dl.length?JSON.parse(fs.readFileSync('tests/fixtures/dl/'+dl[0],'utf8')):null;
   check('sauvegarde v4 avec formats',
@@ -1527,7 +1527,7 @@ const idbDocs=(page)=>page.evaluate(()=>new Promise((res,rej)=>{
     fs.unlinkSync(path.join('tests/fixtures/dl-renommage',f));
   await client.send('Page.setDownloadBehavior',
     {behavior:'allow',downloadPath:'tests/fixtures/dl-renommage'});
-  await page.click('#btn-export-backup'); await sleep(1800);
+  await page.evaluate(()=>document.querySelector('#btn-export-backup').click()); await sleep(1800);
   const files=fs.readdirSync('tests/fixtures/dl-renommage');
   const exported=files.length?JSON.parse(fs.readFileSync(
     path.join('tests/fixtures/dl-renommage',files[0]),'utf8')):null;
@@ -1649,7 +1649,7 @@ const idbDocs=(page)=>page.evaluate(()=>new Promise((res,rej)=>{
   fs.mkdirSync('tests/fixtures/dl-v149',{recursive:true});
   await client.send('Page.setDownloadBehavior',
     {behavior:'allow',downloadPath:'tests/fixtures/dl-v149'});
-  await page.click('#btn-export-backup'); await sleep(1800);
+  await page.evaluate(()=>document.querySelector('#btn-export-backup').click()); await sleep(1800);
   const rearmed=await page.evaluate(()=>({
     key:localStorage.getItem('lppp-last-backup-progress'),
     card:document.querySelector('#backup-last').textContent}));
@@ -2412,6 +2412,615 @@ const idbDocs=(page)=>page.evaluate(()=>new Promise((res,rej)=>{
   check('contexte20 zéro erreur console (hors quota simulé)',
     realErrors.length===0,realErrors.join('|'));
   await ctx.close();
+}
+
+
+
+// ===== Contexte 21 : sauvegarde complète v1.6.0 =====
+// Export sélectif ZIP (tous formats), restauration bibliothèque
+// vierge, déjà présent garder/remplacer, sélection à l'import,
+// fichiers hostiles, espace insuffisant, annulation, gros document.
+{
+  const zlib=await import('node:zlib');
+  const crcTable=(()=>{const t=[];for(let n=0;n<256;n++){let c=n;
+    for(let k=0;k<8;k++)c=(c&1)?(0xEDB88320^(c>>>1)):(c>>>1);t[n]=c;}return t;})();
+  const crc32=(buf)=>{let c=0xFFFFFFFF;
+    for(const b of buf)c=crcTable[(c^b)&0xFF]^(c>>>8);
+    return (c^0xFFFFFFFF)>>>0;};
+  const makeZip=(entries)=>{
+    const parts=[],central=[];let offset=0;
+    for(const e of entries){
+      const name=Buffer.from(e.name);const data=e.data;
+      const crc=crc32(data);
+      const head=Buffer.alloc(30);
+      head.writeUInt32LE(0x04034b50,0);head.writeUInt16LE(20,4);
+      head.writeUInt16LE(0x0800,6);head.writeUInt16LE(0,8);
+      head.writeUInt32LE(crc,14);head.writeUInt32LE(data.length,18);
+      head.writeUInt32LE(e.declaredSize??data.length,22);
+      head.writeUInt16LE(name.length,26);
+      parts.push(head,name,data);
+      const cen=Buffer.alloc(46);
+      cen.writeUInt32LE(0x02014b50,0);cen.writeUInt16LE(20,4);
+      cen.writeUInt16LE(20,6);cen.writeUInt16LE(0x0800,8);
+      cen.writeUInt32LE(crc,16);cen.writeUInt32LE(data.length,20);
+      cen.writeUInt32LE(e.declaredSize??data.length,24);
+      cen.writeUInt16LE(name.length,28);cen.writeUInt32LE(offset,42);
+      central.push(cen,name);
+      offset+=30+name.length+data.length;
+    }
+    const centralBuf=Buffer.concat(central);
+    const end=Buffer.alloc(22);
+    end.writeUInt32LE(0x06054b50,0);
+    end.writeUInt16LE(entries.length,8);end.writeUInt16LE(entries.length,10);
+    end.writeUInt32LE(centralBuf.length,12);end.writeUInt32LE(offset,16);
+    return Buffer.concat([...parts,centralBuf,end]);
+  };
+  const parseZip=(buf)=>{
+    const entries=new Map();let pos=0;
+    while(pos+30<=buf.length&&buf.readUInt32LE(pos)===0x04034b50){
+      const method=buf.readUInt16LE(pos+8);
+      const compressed=buf.readUInt32LE(pos+18);
+      const nameLen=buf.readUInt16LE(pos+26);
+      const extraLen=buf.readUInt16LE(pos+28);
+      const name=buf.subarray(pos+30,pos+30+nameLen).toString();
+      const start=pos+30+nameLen+extraLen;
+      const raw=buf.subarray(start,start+compressed);
+      entries.set(name,method===8?zlib.inflateRawSync(raw):Buffer.from(raw));
+      pos=start+compressed;
+    }
+    return entries;
+  };
+  const dlDir='tests/fixtures/dl-v160';
+  const cleanDl=()=>{fs.rmSync(dlDir,{recursive:true,force:true});
+    fs.mkdirSync(dlDir,{recursive:true});};
+  const waitDownload=async(timeoutMs=60000)=>{
+    const start=Date.now();
+    while(Date.now()-start<timeoutMs){
+      const files=fs.existsSync(dlDir)?fs.readdirSync(dlDir)
+        .filter(f=>f.endsWith('.zip')):[];
+      if(files.length){
+        const file=path.join(dlDir,files[0]);
+        const size1=fs.statSync(file).size;await sleep(400);
+        if(fs.existsSync(file)&&fs.statSync(file).size===size1&&size1>0)
+          return {file,name:files[0],size:size1,ms:Date.now()-start};
+      }
+      await sleep(250);
+    }
+    return null;
+  };
+  const enableDownloads=async(page)=>{
+    const client=await page.createCDPSession();
+    await client.send('Page.setDownloadBehavior',
+      {behavior:'allow',downloadPath:path.resolve(dlDir)});
+  };
+  const seedProgress=(page)=>page.evaluate(()=>new Promise((res,rej)=>{
+    const r=indexedDB.open('lecture-page-par-page');
+    r.onsuccess=()=>{const db=r.result;
+      const tx=db.transaction(['documents','pageStates','bookmarks','docMeta'],'readwrite');
+      tx.objectStore('documents').getAll().onsuccess=e=>{
+        for(const d of e.target.result){
+          const fmt=d.format||'pdf';
+          const put=(page,state)=>tx.objectStore('pageStates')
+            .put({docId:d.id,page,state});
+          const bm=(page,name)=>tx.objectStore('bookmarks')
+            .put({docId:d.id,page,name});
+          if(fmt==='pdf'){put(1,'read');put(2,'read');put(3,'reread');
+            bm(2,'Jabari sauvegarde');
+            tx.objectStore('docMeta').put({docId:d.id,
+              title:'Tafseer renommé sauvegarde',lastPage:3,
+              lastOpenedAt:Date.now(),sha256:d.sha256});}
+          else if(fmt==='images'){put(1,'read');put(2,'reread');}
+          else{put(1,'read');bm(1,'Signet '+fmt);}
+        }};
+      tx.oncomplete=res;tx.onerror=()=>rej(tx.error);};
+    r.onerror=()=>rej(r.error);}));
+
+  // --- Export complet tous formats ---
+  const ctxA=await browser.createBrowserContext();
+  const a=await newPage(ctxA);const page=a.page;
+  await page.goto(BASE,{waitUntil:'networkidle0'});
+  const input=await page.$('#file-input');
+  await input.uploadFile('tests/fixtures/livre-a.pdf','tests/fixtures/livre.txt',
+    'tests/fixtures/livre.md','tests/fixtures/livre.docx',
+    'tests/fixtures/images/page-1.png','tests/fixtures/images/page-2.png',
+    'tests/fixtures/images/page-10.png');
+  await page.waitForFunction(()=>document.querySelectorAll('.doc-card').length===5,
+    {timeout:30000});
+  await seedProgress(page);
+  await page.evaluate(()=>{localStorage.setItem('lppp-last-backup-progress','0');
+    localStorage.removeItem('lppp-last-complete-backup-at');
+    localStorage.removeItem('lppp-last-complete-all-at');});
+  await page.reload({waitUntil:'networkidle0'});await sleep(700);
+  let dates=await page.evaluate(()=>({
+    light:document.querySelector('#backup-last').textContent,
+    complete:document.querySelector('#backup-complete-last').textContent,
+    card:document.querySelector('.backup').textContent.replace(/\s+/g,' ')}));
+  check('v1.6.0 dates séparées + aucune complète au départ',
+    dates.complete.includes('Aucune sauvegarde complète')
+    &&dates.card.includes('Exporter une sauvegarde complète (avec les documents)'),
+    JSON.stringify(dates));
+  await page.evaluate(()=>document.querySelector('#btn-export-complete').click());await sleep(600);
+  let exportState=await page.evaluate(()=>({
+    open:document.querySelector('#dialog-backup-export').open,
+    items:[...document.querySelectorAll('#backup-export-list .backup-select-item')]
+      .map(e=>e.textContent.replace(/\s+/g,' ').trim()),
+    checked:[...document.querySelectorAll('#backup-export-list input:checked')].length,
+    total:document.querySelector('#backup-export-total').textContent,
+    warning:document.querySelector('.backup-warning').textContent
+      .replace(/\s+/g,' ').trim(),
+    create:document.querySelector('#btn-backup-export-create').textContent,
+  }));
+  console.log('export complet v1.6.0:',JSON.stringify(exportState));
+  check('v1.6.0 sélection export : 5 documents cochés, poids, avertissement',
+    exportState.open&&exportState.items.length===5&&exportState.checked===5
+    &&exportState.items.every(t=>t.includes('Poids du document : environ'))
+    &&exportState.total.includes('5 documents choisis')
+    &&exportState.total.includes('Poids de la sauvegarde : environ')
+    &&exportState.warning.includes('Ce fichier contient tes documents eux-mêmes')
+    &&exportState.warning.includes('Garde-le en lieu sûr'),
+    JSON.stringify(exportState));
+  // Géométrie sélection : 320 police 125%, 390, ordinateur, thèmes.
+  for(const cfg of [{w:320,h:700,font:20},{w:390,h:844,font:16}]){
+    await page.setViewport({width:cfg.w,height:cfg.h,isMobile:true,hasTouch:true});
+    await page.evaluate(f=>{document.documentElement.style.fontSize=f+'px';},cfg.font);
+    await sleep(350);
+    const m=await page.evaluate(()=>{
+      const dlg=document.querySelector('#dialog-backup-export');
+      const label=document.querySelector('#backup-export-list label.backup-check');
+      return {overflow:document.documentElement.scrollWidth-innerWidth,
+        dlgOverflow:dlg.scrollWidth-dlg.clientWidth,
+        labelH:label.getBoundingClientRect().height,
+        createH:document.querySelector('#btn-backup-export-create')
+          .getBoundingClientRect().height};});
+    console.log(`sélection export v1.6.0 ${cfg.w}/${cfg.font}:`,JSON.stringify(m));
+    check(`v1.6.0 sélection sans débordement ${cfg.w}px police ${cfg.font}`,
+      m.overflow<=0&&m.dlgOverflow<=1&&m.labelH>=44&&m.createH>=44,
+      JSON.stringify(m));
+  }
+  await page.evaluate(()=>{document.documentElement.style.fontSize='';});
+  for(const theme of ['night','sepia','light']){
+    await page.evaluate(t=>document.querySelector(
+      `#view-library [data-theme-choice="${t}"]`).click(),theme);
+    await sleep(250);
+    const ok=await page.evaluate(()=>
+      document.querySelector('#dialog-backup-export').open
+      &&document.documentElement.scrollWidth<=innerWidth);
+    check(`v1.6.0 sélection export thème ${theme}`,ok,'');
+  }
+  await page.setViewport({width:1440,height:900});await sleep(500);
+  if(!(await page.evaluate(()=>document.querySelector('#dialog-backup-export').open))){
+    await page.evaluate(()=>document.querySelector('#btn-export-complete').click());
+    await sleep(600);
+  }
+  let desk=await page.evaluate(()=>{
+    const dlg=document.querySelector('#dialog-backup-export');
+    return {open:dlg.open,overflow:document.documentElement.scrollWidth-innerWidth,
+      dlgOverflow:dlg.scrollWidth-dlg.clientWidth,
+      dlgW:dlg.getBoundingClientRect().width};});
+  check('v1.6.0 sélection export ordinateur sans débordement',
+    desk.open&&desk.overflow<=0&&desk.dlgOverflow<=1,JSON.stringify(desk));
+  await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
+  await sleep(400);
+  if(!(await page.evaluate(()=>document.querySelector('#dialog-backup-export').open))){
+    await page.evaluate(()=>document.querySelector('#btn-export-complete').click());await sleep(500);
+  }
+  // Décocher Markdown : total recalculé, puis recocher.
+  const totalBefore=await page.$eval('#backup-export-total',e=>e.textContent);
+  await page.evaluate(()=>{const item=[...document.querySelectorAll(
+    '#backup-export-list .backup-select-item')]
+    .find(e=>e.textContent.includes('Markdown'));
+    item.querySelector('input').click();});
+  await sleep(250);
+  const totalPartial=await page.$eval('#backup-export-total',e=>e.textContent);
+  check('v1.6.0 décocher un document recalcule le total (4 choisis)',
+    totalPartial.includes('4 documents choisis')&&totalPartial!==totalBefore,
+    totalBefore+' -> '+totalPartial);
+  await page.evaluate(()=>{const item=[...document.querySelectorAll(
+    '#backup-export-list .backup-select-item')]
+    .find(e=>e.textContent.includes('Markdown'));
+    item.querySelector('input').click();});
+  await sleep(250);
+  const checkedBeforeCreate=await page.evaluate(()=>
+    document.querySelectorAll('#backup-export-list input:checked').length);
+  check('v1.6.0 5 documents recochés avant création',checkedBeforeCreate===5,
+    String(checkedBeforeCreate));
+  cleanDl();await enableDownloads(page);
+  const exportStart=Date.now();
+  await page.evaluate(()=>document.querySelector('#btn-backup-export-create').click());
+  const dl=await waitDownload();
+  const exportMs=Date.now()-exportStart;
+  check('v1.6.0 sauvegarde complète téléchargée (ZIP daté)',
+    !!dl&&/^lecture-page-par-page-sauvegarde-complete-\d{4}-\d{2}-\d{2}\.zip$/
+      .test(dl.name),JSON.stringify(dl));
+  console.log('export complet:',JSON.stringify({...dl,exportMs}));
+  // Copie stable : les exports suivants réutilisent le même nom de
+  // fichier dans le dossier de téléchargement.
+  const completeZipPath='tests/fixtures/backup-complete-v160.zip';
+  fs.copyFileSync(dl.file,completeZipPath);
+  const zipBuf=fs.readFileSync(completeZipPath);
+  const entries=parseZip(zipBuf);
+  const manifest=JSON.parse(entries.get('manifest.json').toString());
+  const formats=manifest.documents.map(d=>d.format).sort();
+  check('v1.6.0 manifeste : 5 formats, progression et signets inclus',
+    manifest.type==='complete-backup'&&manifest.version===1
+    &&JSON.stringify(formats)===JSON.stringify(['docx','images','md','pdf','txt'])
+    &&manifest.documents.every(d=>d.states.length>=1&&Array.isArray(d.files))
+    &&manifest.documents.find(d=>d.format==='pdf').title==='Tafseer renommé sauvegarde'
+    &&manifest.documents.find(d=>d.format==='pdf').bookmarks[0].name==='Jabari sauvegarde',
+    JSON.stringify(formats));
+  check('v1.6.0 ZIP : sources, pages dérivées et assets présents, noms neutres',
+    [...entries.keys()].every(n=>n==='manifest.json'||/^documents\/doc-\d+\//.test(n))
+    &&[...entries.keys()].some(n=>n.endsWith('/source.pdf'))
+    &&[...entries.keys()].some(n=>n.endsWith('/source.docx'))
+    &&[...entries.keys()].filter(n=>n.endsWith('/pages.json')).length===4
+    &&[...entries.keys()].filter(n=>/\/asset-\d+\./.test(n)).length>=3,
+    [...entries.keys()].join(','));
+  await sleep(600);
+  dates=await page.evaluate(()=>({
+    complete:document.querySelector('#backup-complete-last').textContent,
+    counter:localStorage.getItem('lppp-last-backup-progress'),
+    completeAll:localStorage.getItem('lppp-last-complete-all-at'),
+    toast:document.querySelector('#toast').textContent}));
+  const expectedProgress=manifest.documents.reduce(
+    (s,d)=>s+d.states.length+d.bookmarks.length,0);
+  check('v1.6.0 complète totale : date affichée + rappel réarmé',
+    dates.complete.includes('Dernière sauvegarde complète')
+    &&dates.counter===String(expectedProgress)&&!!dates.completeAll,
+    JSON.stringify({...dates,expectedProgress}));
+  // Export partiel : compteur non réarmé.
+  await page.evaluate(()=>{localStorage.setItem('lppp-last-backup-progress','0');
+    localStorage.removeItem('lppp-last-complete-all-at');});
+  await page.evaluate(()=>document.querySelector('#btn-export-complete').click());await sleep(500);
+  await page.evaluate(()=>{const item=[...document.querySelectorAll(
+    '#backup-export-list .backup-select-item')]
+    .find(e=>e.textContent.includes('Markdown'));
+    item.querySelector('input').click();});
+  cleanDl();
+  await page.evaluate(()=>document.querySelector('#btn-backup-export-create').click());
+  const dlPartial=await waitDownload();
+  await sleep(500);
+  const partialState=await page.evaluate(()=>({
+    counter:localStorage.getItem('lppp-last-backup-progress'),
+    completeAll:localStorage.getItem('lppp-last-complete-all-at'),
+    toast:document.querySelector('#toast').textContent}));
+  check('v1.6.0 complète partielle : rappel NON réarmé',
+    !!dlPartial&&partialState.counter==='0'&&!partialState.completeAll
+    &&partialState.toast.includes('partielle'),
+    JSON.stringify(partialState));
+  check('contexte21a zéro erreur console',a.errors.length===0,a.errors.join('|'));
+  await ctxA.close();
+
+  // --- Restauration bibliothèque vierge + déjà présent ---
+  const ctxB=await browser.createBrowserContext();
+  const b=await newPage(ctxB);const pageB=b.page;
+  await pageB.goto(BASE,{waitUntil:'networkidle0'});
+  const binput=await pageB.$('#backup-input');
+  await binput.uploadFile(completeZipPath);await sleep(900);
+  let restoreState=await pageB.evaluate(()=>({
+    open:document.querySelector('#dialog-backup-restore').open,
+    intro:document.querySelector('#backup-restore-intro').textContent,
+    items:[...document.querySelectorAll('#backup-restore-list .backup-select-item')]
+      .map(e=>e.textContent.replace(/\s+/g,' ').trim()),
+    checked:[...document.querySelectorAll('#backup-restore-list input[type="checkbox"]:checked')].length,
+  }));
+  console.log('restauration v1.6.0:',JSON.stringify(restoreState));
+  check('v1.6.0 écran restauration : 5 nouveaux documents cochés',
+    restoreState.open&&restoreState.items.length===5&&restoreState.checked===5
+    &&restoreState.items.every(t=>t.includes('Nouveau dans ta bibliothèque'))
+    &&restoreState.intro.includes('rien n\'est écrasé sans ton choix'),
+    JSON.stringify(restoreState));
+  await pageB.setViewport({width:320,height:700,isMobile:true,hasTouch:true});
+  await pageB.evaluate(()=>{document.documentElement.style.fontSize='20px';});
+  await sleep(350);
+  let m=await pageB.evaluate(()=>{
+    const dlg=document.querySelector('#dialog-backup-restore');
+    return {overflow:document.documentElement.scrollWidth-innerWidth,
+      dlgOverflow:dlg.scrollWidth-dlg.clientWidth,
+      startH:document.querySelector('#btn-backup-restore-start')
+        .getBoundingClientRect().height};});
+  check('v1.6.0 restauration 320px police 125% sans débordement',
+    m.overflow<=0&&m.dlgOverflow<=1&&m.startH>=44,JSON.stringify(m));
+  await pageB.evaluate(()=>{document.documentElement.style.fontSize='';});
+  await pageB.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
+  await sleep(300);
+  await pageB.evaluate(()=>document.querySelector('#btn-backup-restore-start').click());await sleep(2500);
+  let summary=await pageB.$eval('#backup-result-text',e=>e.textContent);
+  let data=await idbDocs(pageB);
+  check('v1.6.0 aller-retour : 5 documents restaurés, résumé en toutes lettres',
+    summary.includes('Documents restaurés avec leur progression')
+    &&data.docs.length===5
+    &&data.docs.some(d=>d.title==='Tafseer renommé sauvegarde'),
+    summary.slice(0,200)+' '+JSON.stringify(data.docs));
+  check('v1.6.0 progression et signets restaurés à l\'identique',
+    data.states.length===expectedProgress
+      -manifest.documents.reduce((s,d)=>s+d.bookmarks.length,0)
+    &&data.bookmarks.length===manifest.documents.reduce(
+      (s,d)=>s+d.bookmarks.length,0)
+    &&data.bookmarks.some(x=>x.name==='Jabari sauvegarde'),
+    JSON.stringify({states:data.states.length,bookmarks:data.bookmarks.length}));
+  await pageB.$$eval('#dialog-backup button',els=>els[0].click());await sleep(400);
+  const cards=await pageB.evaluate(()=>[...document.querySelectorAll('.doc-card')]
+    .map(c=>c.textContent.replace(/\s+/g,' ').trim()));
+  check('v1.6.0 bibliothèque restaurée : reprise et pages lues visibles',
+    cards.length===5&&cards.some(t=>t.includes('Tafseer renommé sauvegarde')
+      &&t.includes('2 pages lues sur 12')),
+    JSON.stringify(cards));
+  // Ouvrir Word restauré (pages dérivées) et Images restauré (assets).
+  const openCard=async(page,needle)=>{
+    await page.evaluate((n)=>{const card=[...document.querySelectorAll('.doc-card')]
+      .find(c=>c.textContent.includes(n));
+      card.querySelector('[data-action="resume"]').click();},needle);
+    await page.waitForFunction(()=>!document.querySelector('#view-reader').hidden);
+    await sleep(900);
+  };
+  await openCard(pageB,'Word');
+  let reader=await pageB.evaluate(()=>({
+    derivedHidden:document.querySelector('#derived-page').hidden,
+    text:document.querySelector('#derived-page').textContent.trim().slice(0,80)}));
+  check('v1.6.0 Word restauré lisible (pages dérivées figées)',
+    !reader.derivedHidden&&reader.text.length>10,JSON.stringify(reader));
+  await pageB.click('#btn-back-library');await sleep(600);
+  await openCard(pageB,'Images');
+  reader=await pageB.evaluate(()=>({
+    imageHidden:document.querySelector('#image-page').hidden,
+    src:document.querySelector('#image-page').src.slice(0,30)}));
+  check('v1.6.0 livre d\'images restauré lisible (assets ordonnés)',
+    !reader.imageHidden&&reader.src.startsWith('blob:'),JSON.stringify(reader));
+  await pageB.click('#btn-back-library');await sleep(600);
+  // Déjà présent : garder par défaut (progression locale plus récente).
+  await pageB.evaluate(()=>new Promise((res,rej)=>{
+    const r=indexedDB.open('lecture-page-par-page');
+    r.onsuccess=()=>{const db=r.result;
+      const tx=db.transaction(['documents','pageStates'],'readwrite');
+      tx.objectStore('documents').getAll().onsuccess=e=>{
+        const pdf=e.target.result.find(d=>(d.format||'pdf')==='pdf');
+        tx.objectStore('pageStates').put({docId:pdf.id,page:4,state:'read'});};
+      tx.oncomplete=res;tx.onerror=()=>rej(tx.error);};
+    r.onerror=()=>rej(r.error);}));
+  await binput.uploadFile(completeZipPath);await sleep(900);
+  restoreState=await pageB.evaluate(()=>({
+    items:[...document.querySelectorAll('#backup-restore-list .backup-select-item')]
+      .map(e=>e.textContent.replace(/\s+/g,' ').trim()),
+    keepChecked:[...document.querySelectorAll(
+      '#backup-restore-list input[value="keep"]:checked')].length,
+    radios:[...document.querySelectorAll('#backup-restore-list input[type="radio"]')].length,
+  }));
+  check('v1.6.0 déjà présent : statut clair, « garder » par défaut, aucun doublon annoncé',
+    restoreState.items.every(t=>t.includes('Déjà dans ta bibliothèque'))
+    &&restoreState.keepChecked===5&&restoreState.radios===10,
+    JSON.stringify(restoreState));
+  await pageB.evaluate(()=>document.querySelector('#btn-backup-restore-start').click());await sleep(1800);
+  summary=await pageB.$eval('#backup-result-text',e=>e.textContent);
+  data=await idbDocs(pageB);
+  const pdfDoc=data.docs.find(d=>d.title==='Tafseer renommé sauvegarde');
+  check('v1.6.0 garder : progression locale intacte, toujours 5 documents',
+    summary.includes('progression actuelle gardée')&&data.docs.length===5
+    &&data.states.some(s=>s.docId===pdfDoc.id&&s.page===4),
+    summary.slice(0,200));
+  await pageB.$$eval('#dialog-backup button',els=>els[0].click());await sleep(400);
+  // Remplacer explicitement le PDF seulement.
+  await binput.uploadFile(completeZipPath);await sleep(900);
+  await pageB.evaluate(()=>{for(const item of document.querySelectorAll(
+    '#backup-restore-list .backup-select-item')){
+      const isPdf=item.textContent.includes('Tafseer renommé');
+      const box=item.querySelector('input[type="checkbox"]');
+      if(!isPdf&&box.checked)box.click();
+      if(isPdf)item.querySelector('input[value="replace"]').click();
+    }});
+  await pageB.evaluate(()=>document.querySelector('#btn-backup-restore-start').click());await sleep(1800);
+  summary=await pageB.$eval('#backup-result-text',e=>e.textContent);
+  data=await idbDocs(pageB);
+  check('v1.6.0 remplacer sur choix explicite : page 4 locale effacée, signet revenu',
+    summary.includes('Progression remplacée')
+    &&!data.states.some(s=>s.docId===pdfDoc.id&&s.page===4)
+    &&data.bookmarks.some(x=>x.docId===pdfDoc.id&&x.name==='Jabari sauvegarde')
+    &&data.docs.length===5,
+    summary.slice(0,200));
+  await pageB.$$eval('#dialog-backup button',els=>els[0].click());await sleep(300);
+  check('contexte21b zéro erreur console',b.errors.length===0,b.errors.join('|'));
+  await ctxB.close();
+
+  // --- Sélection à l'import + espace insuffisant + hostiles ---
+  const ctxC=await browser.createBrowserContext();
+  const c=await newPage(ctxC);const pageC=c.page;
+  await pageC.goto(BASE,{waitUntil:'networkidle0'});
+  const cinput=await pageC.$('#backup-input');
+  await cinput.uploadFile(completeZipPath);await sleep(900);
+  await pageC.evaluate(()=>{for(const item of document.querySelectorAll(
+    '#backup-restore-list .backup-select-item')){
+      const box=item.querySelector('input[type="checkbox"]');
+      if(!item.textContent.includes('Tafseer renommé')&&box.checked)box.click();
+    }});
+  await pageC.evaluate(()=>document.querySelector('#btn-backup-restore-start').click());await sleep(1800);
+  data=await idbDocs(pageC);
+  check('v1.6.0 sélection à l\'import : seul le PDF restauré',
+    data.docs.length===1&&data.docs[0].title==='Tafseer renommé sauvegarde',
+    JSON.stringify(data.docs));
+  await pageC.$$eval('#dialog-backup button',els=>els[0].click());await sleep(300);
+  // Chemin dangereux : refus global, bibliothèque intacte.
+  const evilPath='tests/fixtures/backup-evil-path.zip';
+  fs.writeFileSync(evilPath,makeZip([
+    {name:'manifest.json',data:Buffer.from('{}')},
+    {name:'documents/../evil.txt',data:Buffer.from('x')}]));
+  await cinput.uploadFile(evilPath);await sleep(700);
+  let toastText=await pageC.$eval('#toast',e=>e.textContent);
+  data=await idbDocs(pageC);
+  check('v1.6.0 chemin dangereux refusé, bibliothèque intacte',
+    toastText.includes('Sauvegarde complète invalide')&&data.docs.length===1,
+    toastText);
+  // Zip-bomb déclarée : refus global.
+  const bombPath='tests/fixtures/backup-bomb.zip';
+  fs.writeFileSync(bombPath,makeZip([
+    {name:'manifest.json',data:Buffer.from('{}'),declaredSize:2000000000}]));
+  await cinput.uploadFile(bombPath);await sleep(700);
+  toastText=await pageC.$eval('#toast',e=>e.textContent);
+  check('v1.6.0 zip-bomb déclarée refusée',
+    toastText.includes('Sauvegarde complète invalide'),toastText);
+  check('contexte21c zéro erreur console',c.errors.length===0,c.errors.join('|'));
+  await ctxC.close();
+
+  // Corrompu (CRC) : document refusé, les autres restaurés.
+  const ctxD=await browser.createBrowserContext();
+  const dctx=await newPage(ctxD);const pageD=dctx.page;
+  const corrupt=Buffer.from(zipBuf);
+  // Retourner un octet dans les données de la source PDF.
+  let pos=0,flipped=false;
+  while(pos+30<=corrupt.length&&corrupt.readUInt32LE(pos)===0x04034b50){
+    const compressed=corrupt.readUInt32LE(pos+18);
+    const nameLen=corrupt.readUInt16LE(pos+26);
+    const extraLen=corrupt.readUInt16LE(pos+28);
+    const name=corrupt.subarray(pos+30,pos+30+nameLen).toString();
+    const start=pos+30+nameLen+extraLen;
+    if(name.endsWith('/source.pdf')){corrupt[start+100]^=0xFF;flipped=true;}
+    pos=start+compressed;
+  }
+  const corruptPath='tests/fixtures/backup-corrupt.zip';
+  fs.writeFileSync(corruptPath,corrupt);
+  await pageD.goto(BASE,{waitUntil:'networkidle0'});
+  const dinput=await pageD.$('#backup-input');
+  await dinput.uploadFile(corruptPath);await sleep(900);
+  await pageD.evaluate(()=>document.querySelector('#btn-backup-restore-start').click());await sleep(2500);
+  summary=await pageD.$eval('#backup-result-text',e=>e.textContent);
+  data=await idbDocs(pageD);
+  check('v1.6.0 document corrompu refusé sans dommage, autres restaurés',
+    flipped&&summary.includes('Documents refusés')&&data.docs.length===4
+    &&!data.docs.some(x=>x.title==='Tafseer renommé sauvegarde'),
+    summary.slice(0,300)+' docs='+data.docs.length);
+  await pageD.$$eval('#dialog-backup button',els=>els[0].click());await sleep(300);
+  check('contexte21d zéro erreur console',dctx.errors.length===0,dctx.errors.join('|'));
+  await ctxD.close();
+
+  // HTML piégé dans les pages dérivées : ré-assaini à la restauration.
+  const ctxE=await browser.createBrowserContext();
+  const ectx=await newPage(ctxE);const pageE=ectx.page;
+  const hostileEntries=[...entries.entries()].map(([name,data])=>({name,data}));
+  const manifest2=JSON.parse(entries.get('manifest.json').toString());
+  const txtDoc=manifest2.documents.find(x=>x.format==='txt');
+  const pagesFile=txtDoc.files.find(f=>f.role==='derived-pages');
+  const pagesJson=JSON.parse(entries.get(pagesFile.path).toString());
+  pagesJson.pages[0].html='<p>Texte sain</p><script>alert(1)</script>'
+    +'<img src="x" onerror="alert(2)"><a href="javascript:alert(3)">lien</a>';
+  const newPages=Buffer.from(JSON.stringify(pagesJson));
+  pagesFile.size=newPages.length;
+  pagesFile.sha256=crypto.createHash('sha256').update(newPages).digest('hex');
+  for(const e of hostileEntries){
+    if(e.name===pagesFile.path)e.data=newPages;
+    if(e.name==='manifest.json')e.data=Buffer.from(JSON.stringify(manifest2));
+  }
+  const hostilePath='tests/fixtures/backup-hostile-html.zip';
+  fs.writeFileSync(hostilePath,makeZip(hostileEntries));
+  await pageE.goto(BASE,{waitUntil:'networkidle0'});
+  const einput=await pageE.$('#backup-input');
+  await einput.uploadFile(hostilePath);await sleep(900);
+  await pageE.evaluate(()=>{for(const item of document.querySelectorAll(
+    '#backup-restore-list .backup-select-item')){
+      const box=item.querySelector('input[type="checkbox"]');
+      if(!item.textContent.includes('Texte')&&box.checked)box.click();
+    }});
+  await pageE.evaluate(()=>document.querySelector('#btn-backup-restore-start').click());await sleep(2000);
+  const derivedHtml=await pageE.evaluate(()=>new Promise((res,rej)=>{
+    const r=indexedDB.open('lecture-page-par-page');
+    r.onsuccess=()=>{const db=r.result;
+      db.transaction('derivedPages','readonly').objectStore('derivedPages')
+        .getAll().onsuccess=e=>res(e.target.result.map(p=>p.html).join('\n'));};
+    r.onerror=()=>rej(r.error);}));
+  check('v1.6.0 HTML piégé ré-assaini : aucun script/onerror/javascript:',
+    derivedHtml.includes('Texte sain')&&!/<script/i.test(derivedHtml)
+    &&!/onerror/i.test(derivedHtml)&&!/javascript:/i.test(derivedHtml),
+    derivedHtml.slice(0,200));
+  await pageE.$$eval('#dialog-backup button',els=>els[0].click());await sleep(300);
+  check('contexte21e zéro erreur console',ectx.errors.length===0,ectx.errors.join('|'));
+  await ctxE.close();
+
+  // Espace insuffisant annoncé, rien commencé.
+  const ctxF=await browser.createBrowserContext();
+  const fctx=await newPage(ctxF);const pageF=fctx.page;
+  await pageF.goto(BASE,{waitUntil:'networkidle0'});
+  await pageF.evaluate(()=>{
+    navigator.storage.estimate=async()=>({usage:0,quota:1000});});
+  const finput=await pageF.$('#backup-input');
+  await finput.uploadFile(completeZipPath);await sleep(900);
+  await pageF.evaluate(()=>document.querySelector('#btn-backup-restore-start').click());await sleep(2000);
+  summary=await pageF.$eval('#backup-result-text',e=>e.textContent);
+  data=await idbDocs(pageF);
+  check('v1.6.0 espace insuffisant : annoncé, rien commencé',
+    summary.includes('pas assez de place')&&data.docs.length===0,
+    summary.slice(0,200));
+  await pageF.$$eval('#dialog-backup button',els=>els[0].click());await sleep(300);
+  check('contexte21f zéro erreur console',fctx.errors.length===0,fctx.errors.join('|'));
+  await ctxF.close();
+
+  // Gros document ~39 Mo : annulation, export mesuré, restauration mesurée.
+  const ctxG=await browser.createBrowserContext();
+  const g=await newPage(ctxG);const pageG=g.page;
+  await pageG.goto(BASE,{waitUntil:'networkidle0'});
+  await pageG.evaluate(async()=>{
+    const size=39*1024*1024;const chunks=[];let left=size;
+    while(left>0){const n=Math.min(left,1024*1024);
+      const arr=new Uint8Array(n);for(let o=0;o<n;o+=65536)crypto.getRandomValues(arr.subarray(o,Math.min(n,o+65536)));
+      chunks.push(arr);left-=n;}
+    chunks[0].set(new TextEncoder().encode('%PDF-1.7\n'));
+    const blob=new Blob(chunks,{type:'application/pdf'});
+    await new Promise((res,rej)=>{const r=indexedDB.open('lecture-page-par-page');
+      r.onsuccess=()=>{const db=r.result;
+        const tx=db.transaction(['documents','pageStates','bookmarks'],'readwrite');
+        tx.objectStore('documents').put({id:'gros-livre-test',
+          title:'Gros livre de test 39 Mo',fileName:'gros.pdf',format:'pdf',
+          size,numPages:480,blob,addedAt:Date.now(),sha256:null,
+          lastPage:101,lastOpenedAt:Date.now()});
+        for(let pg=1;pg<=100;pg++)
+          tx.objectStore('pageStates').put({docId:'gros-livre-test',page:pg,state:'read'});
+        tx.objectStore('bookmarks').put({docId:'gros-livre-test',page:32,name:'Jabari'});
+        tx.oncomplete=res;tx.onerror=()=>rej(tx.error);};
+      r.onerror=()=>rej(r.error);});
+  });
+  await pageG.reload({waitUntil:'networkidle0'});await sleep(800);
+  cleanDl();await enableDownloads(pageG);
+  await pageG.evaluate(()=>document.querySelector('#btn-export-complete').click());await sleep(500);
+  await pageG.evaluate(()=>document.querySelector('#btn-backup-export-create').click());
+  await pageG.evaluate(()=>document.querySelector('#btn-backup-export-cancel').click());
+  await sleep(1500);
+  toastText=await pageG.$eval('#toast',e=>e.textContent);
+  const cancelledFiles=fs.readdirSync(dlDir).filter(f=>f.endsWith('.zip'));
+  check('v1.6.0 annulation création : aucun fichier créé',
+    toastText.includes('Création annulée')&&cancelledFiles.length===0,
+    toastText+' files='+cancelledFiles.join(','));
+  await pageG.evaluate(()=>document.querySelector('#btn-export-complete').click());await sleep(500);
+  const bigStart=Date.now();
+  await pageG.evaluate(()=>document.querySelector('#btn-backup-export-create').click());
+  const bigDl=await waitDownload(120000);
+  const bigExportMs=Date.now()-bigStart;
+  const heap=await pageG.evaluate(()=>
+    performance.memory?Math.round(performance.memory.usedJSHeapSize/1048576):null);
+  console.log('gros export v1.6.0:',JSON.stringify({bigDl,bigExportMs,heapMo:heap}));
+  check('v1.6.0 gros document 39 Mo exporté (temps mesuré)',
+    !!bigDl&&bigDl.size>39*1024*1024&&bigExportMs<60000,
+    JSON.stringify({bigDl,bigExportMs}));
+  check('contexte21g zéro erreur console',g.errors.length===0,g.errors.join('|'));
+  await ctxG.close();
+  const ctxH=await browser.createBrowserContext();
+  const h=await newPage(ctxH);const pageH=h.page;
+  await pageH.goto(BASE,{waitUntil:'networkidle0'});
+  const hinput=await pageH.$('#backup-input');
+  await hinput.uploadFile(bigDl.file);await sleep(900);
+  const restoreStart=Date.now();
+  await pageH.evaluate(()=>document.querySelector('#btn-backup-restore-start').click());
+  await pageH.waitForFunction(()=>
+    document.querySelector('#dialog-backup').open
+    &&document.querySelector('#backup-result-text').textContent
+      .includes('Documents restaurés'),{timeout:120000});
+  const bigRestoreMs=Date.now()-restoreStart;
+  data=await idbDocs(pageH);
+  console.log('grosse restauration v1.6.0:',JSON.stringify({bigRestoreMs,
+    docs:data.docs,states:data.states.length,bookmarks:data.bookmarks.length}));
+  check('v1.6.0 gros document 39 Mo restauré (100 pages, signet, reprise)',
+    data.docs.length===1&&data.docs[0].numPages===480
+    &&data.states.length===100&&data.bookmarks.length===1
+    &&data.docs[0].lastPage===101,
+    JSON.stringify({docs:data.docs,states:data.states.length}));
+  await pageH.$$eval('#dialog-backup button',els=>els[0].click());await sleep(300);
+  check('contexte21h zéro erreur console',h.errors.length===0,h.errors.join('|'));
+  await ctxH.close();
 }
 
 

@@ -1,4 +1,4 @@
-// Lecture page par page — v1.5.0 publique, 100 % locale.
+// Lecture page par page — v1.6.0 publique, 100 % locale.
 // Les documents et la progression vivent dans IndexedDB, sur l'appareil.
 // Aucune donnée n'est envoyée sur le réseau.
 
@@ -114,6 +114,8 @@ const dbGetDerivedPages = (docId) =>
   idb('derivedPages', 'readonly', (s) => s.index('byDoc').getAll(docId));
 const dbGetDerivedAsset = (docId, assetId) =>
   idb('derivedAssets', 'readonly', (s) => s.get([docId, assetId]));
+const dbGetDerivedAssets = (docId) =>
+  idb('derivedAssets', 'readonly', (s) => s.index('byDoc').getAll(docId));
 const dbGetAllDocMeta = () => idb('docMeta', 'readonly', (s) => s.getAll());
 const dbGetDocMeta = (docId) => idb('docMeta', 'readonly', (s) => s.get(docId));
 // Métadonnées légères (dernière page, dernière ouverture) : écrites
@@ -367,7 +369,7 @@ const app = {
    4. sw.js       : CACHE_VERSION (incrémenter) + commentaire
    5. README.md   : section de la nouvelle version
    6. manifest.webmanifest : champ "version" s'il est présent */
-const APP_VERSION = 'v1.5.0';
+const APP_VERSION = 'v1.6.0';
 const MAX_PDF_BYTES = 300 * 1024 * 1024; // au-delà, le navigateur risque de refuser le stockage
 const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3];
 const ZOOM_MIN = ZOOM_STEPS[0];
@@ -3629,28 +3631,41 @@ function lastBackupProgress() {
 }
 function updateBackupCard(hasProgress, progressCount = null) {
   const el = $('backup-last');
-  if (!el) return;
-  const at = lastBackupAt();
+  const completeEl = $('backup-complete-last');
   const fmt = (ts) => new Date(ts).toLocaleDateString('fr-FR',
     { day: 'numeric', month: 'long', year: 'numeric' });
-  if (!at) {
+  const completeAt = lastCompleteBackupAt();
+  if (completeEl) {
+    completeEl.textContent = completeAt
+      ? `✓ Dernière sauvegarde complète : ${fmt(completeAt)}.`
+      : 'Aucune sauvegarde complète exportée pour le moment.';
+  }
+  if (!el) return;
+  const at = lastBackupAt();
+  // Une sauvegarde complète de TOUS les documents protège aussi la
+  // progression : le rappel tient compte de la plus récente des deux.
+  const effectiveAt = Math.max(at || 0, lastCompleteAllAt() || 0) || null;
+  if (!effectiveAt) {
     el.textContent = hasProgress
       ? '⚠️ Aucune sauvegarde exportée pour le moment : si cet appareil '
         + 'est perdu ou réinitialisé, ta progression le sera aussi. '
         + 'Un export prend quelques secondes.'
       : 'Aucune sauvegarde exportée pour le moment.';
-  } else if (hasProgress && Date.now() - at > 30 * 24 * 3600 * 1000) {
-    el.textContent = `⚠️ Dernière sauvegarde : ${fmt(at)} — elle date de `
+  } else if (hasProgress && Date.now() - effectiveAt > 30 * 24 * 3600 * 1000) {
+    el.textContent = `⚠️ Dernière sauvegarde : ${fmt(effectiveAt)} — elle date de `
       + 'plus d\'un mois. Pense à en exporter une nouvelle.';
   } else if (hasProgress && progressCount !== null
       && lastBackupProgress() !== null
       && progressCount - lastBackupProgress() >= BACKUP_REMINDER_THRESHOLD) {
     const advanced = progressCount - lastBackupProgress();
-    el.textContent = `💾 Dernière sauvegarde : ${fmt(at)}. Ta progression `
+    el.textContent = `💾 Dernière sauvegarde : ${fmt(effectiveAt)}. Ta progression `
       + `a bien avancé depuis (${advanced} pages marquées ou signets `
       + 'de plus) : pense à exporter une nouvelle sauvegarde.';
+  } else if (at) {
+    el.textContent = `✓ Dernière sauvegarde de la progression : ${fmt(at)}.`;
   } else {
-    el.textContent = `✓ Dernière sauvegarde : ${fmt(at)}.`;
+    el.textContent = '✓ Ta progression est protégée par ta dernière '
+      + 'sauvegarde complète de tous tes documents.';
   }
 }
 
@@ -3715,6 +3730,1192 @@ async function exportBackup() {
     : 'Sauvegarde exportée. Garde-la précieusement !', missingSha ? 8000 : 4000);
 }
 
+
+/* ============================================================
+   Sauvegarde complète v1.6.0 : documents + progression + signets
+   Un fichier ZIP (écrit/lu à la main, mode « stocké » pour les
+   documents, deflate natif pour le manifeste et les pages
+   dérivées texte) contenant manifest.json + documents/.
+   Aucune bibliothèque supplémentaire, aucun envoi : création et
+   restauration 100 % locales. La sauvegarde légère ci-dessus
+   reste inchangée et toujours acceptée à l'import.
+   ============================================================ */
+
+const LAST_COMPLETE_BACKUP_KEY = 'lppp-last-complete-backup-at';
+const LAST_COMPLETE_ALL_KEY = 'lppp-last-complete-all-at';
+const COMPLETE_BACKUP_VERSION = 1;
+const ZIP_MAX_ENTRIES = 5000;
+const ZIP_MAX_TOTAL_BYTES = 1024 * 1024 * 1024; // 1 Go décompressé
+const ZIP_MAX_ENTRY_BYTES = 512 * 1024 * 1024;
+const ZIP_MAX_MANIFEST_BYTES = 20 * 1024 * 1024;
+
+function lastCompleteBackupAt() {
+  try {
+    const v = Number(localStorage.getItem(LAST_COMPLETE_BACKUP_KEY));
+    return v > 0 ? v : null;
+  } catch { return null; }
+}
+function lastCompleteAllAt() {
+  try {
+    const v = Number(localStorage.getItem(LAST_COMPLETE_ALL_KEY));
+    return v > 0 ? v : null;
+  } catch { return null; }
+}
+
+/* ---------- CRC32 et ZIP maison ---------- */
+
+const CRC32_TABLE = (() => {
+  const table = new Int32Array(256);
+  for (let n = 0; n < 256; n += 1) {
+    let c = n;
+    for (let k = 0; k < 8; k += 1) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+    table[n] = c;
+  }
+  return table;
+})();
+function crc32Update(crc, bytes) {
+  let c = crc;
+  for (let i = 0; i < bytes.length; i += 1) {
+    c = CRC32_TABLE[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8);
+  }
+  return c;
+}
+const crc32Finish = (crc) => (crc ^ 0xFFFFFFFF) >>> 0;
+
+// CRC32 en flux par morceaux : progression et annulation entre
+// morceaux, sans charger tout le document en mémoire.
+async function crc32OfBlob(blob, { onBytes = null, cancel = null } = {}) {
+  let crc = 0xFFFFFFFF;
+  const CHUNK = 1024 * 1024;
+  for (let offset = 0; offset < blob.size; offset += CHUNK) {
+    if (cancel && cancel.cancelled) throw new Error('__cancelled__');
+    const slice = blob.slice(offset, Math.min(blob.size, offset + CHUNK));
+    crc = crc32Update(crc, new Uint8Array(await slice.arrayBuffer()));
+    if (onBytes) onBytes(slice.size);
+    // Laisser respirer l'interface entre gros morceaux.
+    if (blob.size > CHUNK) await new Promise((r) => { setTimeout(r, 0); });
+  }
+  return crc32Finish(crc);
+}
+
+async function deflateBlob(blob) {
+  if (typeof CompressionStream !== 'function') return null;
+  try {
+    const stream = blob.stream().pipeThrough(new CompressionStream('deflate-raw'));
+    const out = await new Response(stream).blob();
+    return out.size < blob.size ? out : null;
+  } catch { return null; }
+}
+
+// Écrit un ZIP : entrées documents en mode stocké (les Blobs
+// d'origine sont référencés, pas copiés), manifeste et pages
+// dérivées en deflate quand ça sert. Retourne un Blob.
+async function buildZip(entries, { onProgress = null, cancel = null } = {}) {
+  const encoder = new TextEncoder();
+  const totalBytes = entries.reduce((sum, e) => sum + e.blob.size, 0);
+  let doneBytes = 0;
+  const parts = [];
+  const central = [];
+  let offset = 0;
+  const now = new Date();
+  const dosTime = ((now.getHours() << 11) | (now.getMinutes() << 5)
+    | Math.floor(now.getSeconds() / 2)) & 0xFFFF;
+  const dosDate = (((Math.max(1980, now.getFullYear()) - 1980) << 9)
+    | ((now.getMonth() + 1) << 5) | now.getDate()) & 0xFFFF;
+  for (const entry of entries) {
+    if (cancel && cancel.cancelled) throw new Error('__cancelled__');
+    if (entry.blob.size > 0xFFFFFFFF) {
+      throw new Error(`« ${entry.label || entry.name} » est trop gros pour une sauvegarde complète.`);
+    }
+    let method = 0;
+    let stored = entry.blob;
+    if (entry.compress) {
+      const deflated = await deflateBlob(entry.blob);
+      if (deflated) { method = 8; stored = deflated; }
+    }
+    const crc = await crc32OfBlob(entry.blob, {
+      cancel,
+      onBytes: (n) => {
+        doneBytes += n;
+        if (onProgress) {
+          onProgress(totalBytes ? doneBytes / totalBytes : 1, entry.label || entry.name);
+        }
+      },
+    });
+    const nameBytes = encoder.encode(entry.name);
+    const header = new DataView(new ArrayBuffer(30));
+    header.setUint32(0, 0x04034b50, true);
+    header.setUint16(4, 20, true); // version nécessaire
+    header.setUint16(6, 0x0800, true); // noms en UTF-8
+    header.setUint16(8, method, true);
+    header.setUint16(10, dosTime, true);
+    header.setUint16(12, dosDate, true);
+    header.setUint32(14, crc, true);
+    header.setUint32(18, stored.size, true);
+    header.setUint32(22, entry.blob.size, true);
+    header.setUint16(26, nameBytes.length, true);
+    header.setUint16(28, 0, true);
+    parts.push(header.buffer, nameBytes, stored);
+    central.push({
+      nameBytes, method, crc, compressed: stored.size,
+      size: entry.blob.size, offset,
+    });
+    offset += 30 + nameBytes.length + stored.size;
+  }
+  const centralStart = offset;
+  for (const item of central) {
+    const header = new DataView(new ArrayBuffer(46));
+    header.setUint32(0, 0x02014b50, true);
+    header.setUint16(4, 20, true);
+    header.setUint16(6, 20, true);
+    header.setUint16(8, 0x0800, true);
+    header.setUint16(10, item.method, true);
+    header.setUint16(12, dosTime, true);
+    header.setUint16(14, dosDate, true);
+    header.setUint32(16, item.crc, true);
+    header.setUint32(20, item.compressed, true);
+    header.setUint32(24, item.size, true);
+    header.setUint16(28, item.nameBytes.length, true);
+    header.setUint32(42, item.offset, true);
+    parts.push(header.buffer, item.nameBytes);
+    offset += 46 + item.nameBytes.length;
+  }
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true);
+  end.setUint16(8, central.length, true);
+  end.setUint16(10, central.length, true);
+  end.setUint32(12, offset - centralStart, true);
+  end.setUint32(16, centralStart, true);
+  parts.push(end.buffer);
+  return new Blob(parts, { type: 'application/zip' });
+}
+
+class CompleteBackupError extends Error {}
+
+// Lit le répertoire central d'un ZIP et valide sa structure
+// AVANT toute extraction : nombre d'entrées, chemins sûrs,
+// méthodes connues, tailles bornées (anti-zip-bomb).
+async function readZipDirectory(file) {
+  if (file.size < 22) {
+    throw new CompleteBackupError('fichier trop petit pour être une sauvegarde complète');
+  }
+  const tailSize = Math.min(file.size, 22 + 65536);
+  const tail = new DataView(
+    await file.slice(file.size - tailSize).arrayBuffer());
+  let eocd = -1;
+  for (let i = tail.byteLength - 22; i >= 0; i -= 1) {
+    if (tail.getUint32(i, true) === 0x06054b50
+        && i + 22 + tail.getUint16(i + 20, true) === tail.byteLength) {
+      eocd = i;
+      break;
+    }
+  }
+  if (eocd < 0) {
+    throw new CompleteBackupError('répertoire ZIP introuvable (fichier corrompu ou incomplet)');
+  }
+  const count = tail.getUint16(eocd + 10, true);
+  const centralSize = tail.getUint32(eocd + 12, true);
+  const centralOffset = tail.getUint32(eocd + 16, true);
+  if (count > ZIP_MAX_ENTRIES) {
+    throw new CompleteBackupError(`trop de fichiers dans la sauvegarde (maximum ${ZIP_MAX_ENTRIES})`);
+  }
+  if (centralOffset + centralSize > file.size) {
+    throw new CompleteBackupError('répertoire ZIP incohérent (fichier corrompu)');
+  }
+  const central = new DataView(
+    await file.slice(centralOffset, centralOffset + centralSize).arrayBuffer());
+  const decoder = new TextDecoder();
+  const entries = [];
+  const seen = new Set();
+  let totalUncompressed = 0;
+  let pos = 0;
+  for (let i = 0; i < count; i += 1) {
+    if (pos + 46 > central.byteLength
+        || central.getUint32(pos, true) !== 0x02014b50) {
+      throw new CompleteBackupError('répertoire ZIP incohérent (fichier corrompu)');
+    }
+    const flags = central.getUint16(pos + 8, true);
+    const method = central.getUint16(pos + 10, true);
+    const crc = central.getUint32(pos + 16, true);
+    const compressed = central.getUint32(pos + 20, true);
+    const size = central.getUint32(pos + 24, true);
+    const nameLen = central.getUint16(pos + 28, true);
+    const extraLen = central.getUint16(pos + 30, true);
+    const commentLen = central.getUint16(pos + 32, true);
+    const localOffset = central.getUint32(pos + 42, true);
+    if (pos + 46 + nameLen + extraLen + commentLen > central.byteLength) {
+      throw new CompleteBackupError('répertoire ZIP incohérent (fichier corrompu)');
+    }
+    const name = decoder.decode(
+      new Uint8Array(central.buffer, central.byteOffset + pos + 46, nameLen));
+    pos += 46 + nameLen + extraLen + commentLen;
+    if (flags & 0x0001) {
+      throw new CompleteBackupError('sauvegarde protégée par mot de passe non prise en charge');
+    }
+    if (method !== 0 && method !== 8) {
+      throw new CompleteBackupError('méthode de compression ZIP non prise en charge');
+    }
+    if (size === 0xFFFFFFFF || compressed === 0xFFFFFFFF
+        || localOffset === 0xFFFFFFFF) {
+      throw new CompleteBackupError('sauvegarde ZIP64 trop grosse non prise en charge');
+    }
+    // Chemins sûrs uniquement : le manifeste et documents/…,
+    // jamais de ../ ni de chemin absolu (zip-slip).
+    if (name !== 'manifest.json'
+        && !/^documents\/[A-Za-z0-9._/-]+$/.test(name)) {
+      throw new CompleteBackupError(`chemin inattendu dans la sauvegarde : ${name.slice(0, 60)}`);
+    }
+    if (name.includes('..') || name.startsWith('/') || name.includes('\\')) {
+      throw new CompleteBackupError('chemin dangereux dans la sauvegarde');
+    }
+    if (seen.has(name)) {
+      throw new CompleteBackupError('fichier en double dans la sauvegarde');
+    }
+    seen.add(name);
+    if (size > ZIP_MAX_ENTRY_BYTES) {
+      throw new CompleteBackupError('un fichier de la sauvegarde est trop gros');
+    }
+    totalUncompressed += size;
+    if (totalUncompressed > ZIP_MAX_TOTAL_BYTES) {
+      throw new CompleteBackupError('sauvegarde trop grosse une fois décompressée (maximum 1 Go)');
+    }
+    if (localOffset + 30 > file.size) {
+      throw new CompleteBackupError('répertoire ZIP incohérent (fichier corrompu)');
+    }
+    entries.push({
+      name, method, crc, compressed, size, localOffset,
+    });
+  }
+  return entries;
+}
+
+// Extrait une entrée en vérifiant taille et CRC32. La
+// décompression est plafonnée à la taille déclarée + 1 octet :
+// une zip-bomb ne peut pas se matérialiser en mémoire.
+async function extractZipEntry(file, entry, { cancel = null } = {}) {
+  const local = new DataView(
+    await file.slice(entry.localOffset, entry.localOffset + 30).arrayBuffer());
+  if (local.byteLength < 30 || local.getUint32(0, true) !== 0x04034b50) {
+    throw new CompleteBackupError(`en-tête local incohérent pour ${entry.name}`);
+  }
+  const nameLen = local.getUint16(26, true);
+  const extraLen = local.getUint16(28, true);
+  const dataStart = entry.localOffset + 30 + nameLen + extraLen;
+  const dataEnd = dataStart + entry.compressed;
+  if (dataEnd > file.size) {
+    throw new CompleteBackupError(`données tronquées pour ${entry.name}`);
+  }
+  const raw = file.slice(dataStart, dataEnd);
+  let blob;
+  if (entry.method === 0) {
+    if (entry.compressed !== entry.size) {
+      throw new CompleteBackupError(`taille incohérente pour ${entry.name}`);
+    }
+    blob = raw;
+  } else {
+    if (typeof DecompressionStream !== 'function') {
+      throw new CompleteBackupError(
+        'ce navigateur ne sait pas décompresser cette sauvegarde');
+    }
+    const stream = raw.stream()
+      .pipeThrough(new DecompressionStream('deflate-raw'));
+    const reader = stream.getReader();
+    const chunks = [];
+    let total = 0;
+    for (;;) {
+      if (cancel && cancel.cancelled) throw new Error('__cancelled__');
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.length;
+      if (total > entry.size) {
+        try { await reader.cancel(); } catch { /* déjà fermé */ }
+        throw new CompleteBackupError(
+          `taille décompressée incohérente pour ${entry.name} (zip-bomb possible)`);
+      }
+      chunks.push(value);
+    }
+    blob = new Blob(chunks);
+  }
+  if (blob.size !== entry.size) {
+    throw new CompleteBackupError(`taille incohérente pour ${entry.name}`);
+  }
+  const crc = await crc32OfBlob(blob, { cancel });
+  if (crc !== entry.crc) {
+    throw new CompleteBackupError(`fichier corrompu dans la sauvegarde : ${entry.name}`);
+  }
+  return blob;
+}
+
+const sha256OfBlob = async (blob) => sha256Hex(await blob.arrayBuffer())
+  .catch(() => null);
+
+/* ---------- Validation partagée états / signets / sommaire ---------- */
+
+function validStatesAndBookmarks(saved, numPages) {
+  if (!Array.isArray(saved.states) || saved.states.length > 100000) return null;
+  const byPage = new Map();
+  for (const st of saved.states) {
+    if (st && Number.isInteger(st.page) && st.page >= 1
+        && st.page <= numPages && (st.state === 'read' || st.state === 'reread')) {
+      byPage.set(st.page, st.state);
+    }
+  }
+  const states = [...byPage.entries()]
+    .map(([page, state]) => ({ page, state }))
+    .sort((a, b) => a.page - b.page);
+  let bookmarks = [];
+  if (saved.bookmarks !== undefined) {
+    if (!Array.isArray(saved.bookmarks) || saved.bookmarks.length > 100000) return null;
+    const byBookmarkPage = new Map();
+    for (const bm of saved.bookmarks) {
+      if (bm && Number.isInteger(bm.page) && bm.page >= 1
+          && bm.page <= numPages && typeof bm.name === 'string' && bm.name.trim()) {
+        byBookmarkPage.set(bm.page, bm.name.trim().slice(0, 80));
+      }
+    }
+    bookmarks = [...byBookmarkPage.entries()]
+      .map(([page, name]) => ({ page, name }))
+      .sort((a, b) => a.page - b.page);
+  }
+  return { states, bookmarks };
+}
+
+function validOutline(outline, numPages) {
+  if (!Array.isArray(outline)) return [];
+  return outline.slice(0, 5000)
+    .filter((item) => item && typeof item.title === 'string'
+      && Number.isInteger(item.page) && item.page >= 1 && item.page <= numPages)
+    .map((item) => ({
+      title: item.title.slice(0, 200),
+      page: item.page,
+      depth: Number.isInteger(item.depth)
+        ? Math.min(10, Math.max(0, item.depth)) : 0,
+    }));
+}
+
+/* ---------- Export complet : sélection ---------- */
+
+async function gatherLibrary() {
+  const [docs, allStates, allBookmarks, allMeta] = await Promise.all([
+    dbGetAllDocs(), dbGetAllStates(), dbGetAllBookmarks(),
+    dbGetAllDocMeta().catch(() => []),
+  ]);
+  mergeDocMeta(docs, allMeta);
+  docs.sort((a, b) => (b.lastOpenedAt || b.addedAt) - (a.lastOpenedAt || a.addedAt));
+  const statesByDoc = new Map();
+  for (const st of allStates) {
+    if (!statesByDoc.has(st.docId)) statesByDoc.set(st.docId, []);
+    statesByDoc.get(st.docId).push({ page: st.page, state: st.state });
+  }
+  const bookmarksByDoc = new Map();
+  for (const bm of allBookmarks) {
+    if (!bookmarksByDoc.has(bm.docId)) bookmarksByDoc.set(bm.docId, []);
+    bookmarksByDoc.get(bm.docId).push({ page: bm.page, name: bm.name });
+  }
+  return {
+    docs, statesByDoc, bookmarksByDoc,
+    totalProgress: allStates.length + allBookmarks.length,
+  };
+}
+
+const SOURCE_EXTENSIONS = { pdf: 'pdf', txt: 'txt', md: 'md', docx: 'docx' };
+const SOURCE_MIME = {
+  pdf: 'application/pdf', txt: 'text/plain', md: 'text/markdown',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+};
+const ASSET_EXTENSIONS = {
+  'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp',
+  'image/gif': 'gif', 'image/bmp': 'bmp',
+};
+
+async function openCompleteExport() {
+  const { docs, statesByDoc, bookmarksByDoc, totalProgress } =
+    await gatherLibrary();
+  if (!docs.length) {
+    toast('Ta bibliothèque est vide : rien à sauvegarder pour l\'instant.', 5000);
+    return;
+  }
+  const sizes = await documentStoredSizes(docs).catch(() => new Map());
+  app.completeExport = {
+    docs, statesByDoc, bookmarksByDoc, totalProgress, sizes,
+    cancel: null, creating: false,
+  };
+  const list = $('backup-export-list');
+  list.innerHTML = '';
+  docs.forEach((doc, index) => {
+    const states = statesByDoc.get(doc.id) || [];
+    const read = states.filter((s) => s.state === 'read').length;
+    const bookmarks = (bookmarksByDoc.get(doc.id) || []).length;
+    const item = document.createElement('div');
+    item.className = 'backup-select-item';
+    item.innerHTML = `<label class="backup-check">
+        <input type="checkbox" data-export-index="${index}" checked
+               aria-label="Inclure ${escapeHtml(doc.title)} dans la sauvegarde complète">
+        <span><span class="backup-doc-title">${escapeHtml(doc.title)}</span>
+        <span class="backup-doc-meta">${FORMAT_LABELS[docFormat(doc)] || 'Document'} · ${plural(doc.numPages, 'page')} · ${plural(read, 'page')} lue${read > 1 ? 's' : ''} · ${plural(bookmarks, 'signet')}</span>
+        <span class="backup-doc-meta">Poids du document : environ ${formatBytes(sizes.get(doc.id) || 0)}</span></span>
+      </label>`;
+    item.querySelector('input').addEventListener('change', updateCompleteExportTotal);
+    list.appendChild(item);
+  });
+  $('backup-export-progress-wrap').hidden = true;
+  $('btn-backup-export-create').hidden = false;
+  $('btn-backup-export-create').disabled = false;
+  $('btn-backup-export-cancel').hidden = true;
+  $('btn-backup-export-close').hidden = false;
+  updateCompleteExportTotal();
+  const dialog = $('dialog-backup-export');
+  dialog.returnValue = '';
+  dialog.showModal();
+}
+
+function selectedExportIndexes() {
+  return [...document.querySelectorAll('#backup-export-list input[type="checkbox"]:checked')]
+    .map((input) => Number(input.dataset.exportIndex));
+}
+
+function updateCompleteExportTotal() {
+  const state = app.completeExport;
+  if (!state) return;
+  const indexes = selectedExportIndexes();
+  const total = indexes.reduce(
+    (sum, i) => sum + (state.sizes.get(state.docs[i].id) || 0), 0);
+  $('backup-export-total').textContent = indexes.length
+    ? `${plural(indexes.length, 'document')} choisi${indexes.length > 1 ? 's' : ''} · Poids de la sauvegarde : environ ${formatBytes(total)}`
+    : 'Aucun document choisi : coche au moins un document.';
+  $('btn-backup-export-create').disabled = !indexes.length || state.creating;
+}
+
+async function createCompleteBackup() {
+  const state = app.completeExport;
+  if (!state || state.creating) return;
+  const indexes = selectedExportIndexes();
+  if (!indexes.length) return;
+  state.creating = true;
+  state.cancel = { cancelled: false };
+  const cancel = state.cancel;
+  $('btn-backup-export-create').hidden = true;
+  $('btn-backup-export-close').hidden = true;
+  $('btn-backup-export-cancel').hidden = false;
+  document.querySelectorAll('#backup-export-list input')
+    .forEach((input) => { input.disabled = true; });
+  const wrap = $('backup-export-progress-wrap');
+  const bar = $('backup-export-progress');
+  const fill = $('backup-export-progress-fill');
+  const label = $('backup-export-progress-label');
+  wrap.hidden = false;
+  const setProgress = (ratio, text) => {
+    const pct = Math.round(Math.min(1, Math.max(0, ratio)) * 100);
+    bar.setAttribute('aria-valuenow', String(pct));
+    fill.style.width = `${pct}%`;
+    label.textContent = text;
+  };
+  setProgress(0, 'Préparation de la sauvegarde complète…');
+  try {
+    const entries = [];
+    const manifestDocs = [];
+    for (let n = 0; n < indexes.length; n += 1) {
+      if (cancel.cancelled) throw new Error('__cancelled__');
+      const doc = state.docs[indexes[n]];
+      const format = docFormat(doc);
+      setProgress(0, `Préparation de la sauvegarde : ${doc.title}…`);
+      await ensureDocSha(doc);
+      const dir = `documents/doc-${n + 1}`;
+      const files = [];
+      if (format !== 'images') {
+        if (!doc.blob) {
+          throw new Error(`« ${doc.title} » est illisible sur cet appareil : sauvegarde annulée.`);
+        }
+        const path = `${dir}/source.${SOURCE_EXTENSIONS[format] || 'bin'}`;
+        files.push({
+          path, role: 'source', size: doc.blob.size,
+          sha256: doc.sha256 || await sha256OfBlob(doc.blob),
+        });
+        entries.push({ name: path, blob: doc.blob, label: doc.title });
+      }
+      if (format !== 'pdf') {
+        const pages = (await dbGetDerivedPages(doc.id))
+          .sort((a, b) => a.page - b.page)
+          .map((page) => ({
+            page: page.page, html: page.html || '', text: page.text || '',
+            ...(page.assetId ? { assetId: page.assetId } : {}),
+          }));
+        const pagesBlob = new Blob(
+          [JSON.stringify({ pages })], { type: 'application/json' });
+        const pagesPath = `${dir}/pages.json`;
+        files.push({
+          path: pagesPath, role: 'derived-pages', size: pagesBlob.size,
+          sha256: await sha256OfBlob(pagesBlob),
+        });
+        entries.push({
+          name: pagesPath, blob: pagesBlob, compress: true, label: doc.title,
+        });
+        const assets = (await dbGetDerivedAssets(doc.id))
+          .sort((a, b) => String(a.assetId).localeCompare(String(b.assetId),
+            'fr', { numeric: true }));
+        for (let k = 0; k < assets.length; k += 1) {
+          if (cancel.cancelled) throw new Error('__cancelled__');
+          const asset = assets[k];
+          const ext = ASSET_EXTENSIONS[asset.mime] || 'bin';
+          const path = `${dir}/asset-${k + 1}.${ext}`;
+          files.push({
+            path, role: 'asset', assetId: asset.assetId,
+            mime: asset.mime || 'application/octet-stream',
+            name: asset.name || null, size: asset.blob.size,
+            sha256: await sha256OfBlob(asset.blob),
+          });
+          entries.push({ name: path, blob: asset.blob, label: doc.title });
+        }
+      }
+      manifestDocs.push({
+        title: doc.title,
+        fileName: doc.fileName || null,
+        format,
+        paginationVersion: doc.paginationVersion || null,
+        numPages: doc.numPages,
+        size: doc.size || 0,
+        addedAt: doc.addedAt || null,
+        lastOpenedAt: doc.lastOpenedAt || null,
+        lastPage: doc.lastPage || 1,
+        sha256: doc.sha256 || null,
+        outline: Array.isArray(doc.outline) ? doc.outline : [],
+        states: (state.statesByDoc.get(doc.id) || [])
+          .sort((a, b) => a.page - b.page),
+        bookmarks: (state.bookmarksByDoc.get(doc.id) || [])
+          .sort((a, b) => a.page - b.page),
+        files,
+      });
+    }
+    const manifest = {
+      app: 'lecture-page-par-page',
+      type: 'complete-backup',
+      version: COMPLETE_BACKUP_VERSION,
+      appVersion: APP_VERSION,
+      exportedAt: new Date().toISOString(),
+      documents: manifestDocs,
+    };
+    const manifestBlob = new Blob([JSON.stringify(manifest, null, 2)],
+      { type: 'application/json' });
+    entries.push({
+      name: 'manifest.json', blob: manifestBlob, compress: true,
+      label: 'manifeste de la sauvegarde',
+    });
+    const zip = await buildZip(entries, {
+      cancel,
+      onProgress: (ratio, entryLabel) => setProgress(ratio,
+        `Préparation de la sauvegarde : ${entryLabel}… ${Math.round(ratio * 100)} %`),
+    });
+    if (cancel.cancelled) throw new Error('__cancelled__');
+    const url = URL.createObjectURL(zip);
+    const link = document.createElement('a');
+    const date = new Date().toISOString().slice(0, 10);
+    link.href = url;
+    link.download = `lecture-page-par-page-sauvegarde-complete-${date}.zip`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    const allIncluded = indexes.length === state.docs.length;
+    try {
+      localStorage.setItem(LAST_COMPLETE_BACKUP_KEY, String(Date.now()));
+      if (allIncluded) {
+        // Tous les documents inclus : le rappel d'avancement est
+        // réarmé, comme après une sauvegarde de la progression.
+        localStorage.setItem(LAST_COMPLETE_ALL_KEY, String(Date.now()));
+        localStorage.setItem(LAST_BACKUP_PROGRESS_KEY,
+          String(state.totalProgress));
+      }
+    } catch { /* stockage refusé */ }
+    $('dialog-backup-export').close();
+    await renderLibrary();
+    toast(allIncluded
+      ? `Sauvegarde complète exportée (${formatBytes(zip.size)}). Garde-la en lieu sûr !`
+      : `Sauvegarde complète partielle exportée (${formatBytes(zip.size)}). Garde-la en lieu sûr !`,
+    7000);
+  } catch (err) {
+    $('dialog-backup-export').close();
+    if (err && err.message === '__cancelled__') {
+      toast('Création annulée : aucun fichier de sauvegarde créé.', 5000);
+    } else {
+      console.error(err);
+      toast(err && err.message
+        ? err.message
+        : 'La création de la sauvegarde complète a échoué. Réessaie.', 7000);
+    }
+  } finally {
+    state.creating = false;
+    state.cancel = null;
+  }
+}
+
+/* ---------- Import complet : validation puis restauration ---------- */
+
+async function parseCompleteBackup(file) {
+  const entries = await readZipDirectory(file);
+  const byPath = new Map(entries.map((e) => [e.name, e]));
+  const manifestEntry = byPath.get('manifest.json');
+  if (!manifestEntry) {
+    throw new CompleteBackupError(
+      'ce ZIP ne contient pas de manifeste : ce n\'est pas une sauvegarde complète de Lecture page par page');
+  }
+  if (manifestEntry.size > ZIP_MAX_MANIFEST_BYTES) {
+    throw new CompleteBackupError('manifeste de sauvegarde trop gros');
+  }
+  let manifest;
+  try {
+    manifest = JSON.parse(await (await extractZipEntry(file, manifestEntry)).text());
+  } catch (err) {
+    if (err instanceof CompleteBackupError) throw err;
+    throw new CompleteBackupError('manifeste de sauvegarde illisible');
+  }
+  if (!manifest || manifest.app !== 'lecture-page-par-page'
+      || manifest.type !== 'complete-backup'
+      || !Array.isArray(manifest.documents)) {
+    throw new CompleteBackupError(
+      'ce fichier n\'est pas une sauvegarde complète de Lecture page par page');
+  }
+  if (Number.isInteger(manifest.version)
+      && manifest.version > COMPLETE_BACKUP_VERSION) {
+    throw new CompleteBackupError(
+      'cette sauvegarde vient d\'une version plus récente de l\'application. Mets l\'application à jour puis réessaie');
+  }
+  if (!manifest.documents.length || manifest.documents.length > 2000) {
+    throw new CompleteBackupError('sauvegarde complète sans document exploitable');
+  }
+  // Structure de chaque document et de ses fichiers, avant tout
+  // affichage : chemins présents, tailles confrontées au ZIP.
+  for (const saved of manifest.documents) {
+    if (!saved || typeof saved.title !== 'string' || !saved.title.trim()
+        || !FORMAT_LABELS[saved.format]
+        || !Number.isInteger(saved.numPages) || saved.numPages < 1
+        || saved.numPages > (saved.format === 'pdf' ? 100000 : MAX_DERIVED_PAGES)
+        || !Array.isArray(saved.files) || !saved.files.length
+        || saved.files.length > 2000) {
+      throw new CompleteBackupError('manifeste de sauvegarde incohérent');
+    }
+    if (!validStatesAndBookmarks(saved, saved.numPages)) {
+      throw new CompleteBackupError(
+        `progression incohérente pour « ${saved.title.slice(0, 60)} »`);
+    }
+    for (const f of saved.files) {
+      const entry = f && byPath.get(f.path);
+      if (!entry || !['source', 'derived-pages', 'asset'].includes(f.role)
+          || f.size !== entry.size
+          || (f.sha256 !== null && f.sha256 !== undefined
+            && !SHA256_RE.test(f.sha256))) {
+        throw new CompleteBackupError(
+          `fichiers incohérents pour « ${saved.title.slice(0, 60)} »`);
+      }
+    }
+    const roles = saved.files.map((f) => f.role);
+    if (saved.format === 'images') {
+      if (roles.includes('source') || !roles.includes('derived-pages')
+          || !roles.includes('asset')) {
+        throw new CompleteBackupError(
+          `fichiers incohérents pour « ${saved.title.slice(0, 60)} »`);
+      }
+    } else if (roles.filter((r) => r === 'source').length !== 1
+        || (saved.format !== 'pdf' && !roles.includes('derived-pages'))) {
+      throw new CompleteBackupError(
+        `fichiers incohérents pour « ${saved.title.slice(0, 60)} »`);
+    }
+  }
+  return { manifest, byPath };
+}
+
+async function openCompleteRestore(file, parsed) {
+  const { docs, statesByDoc, bookmarksByDoc } = await gatherLibrary();
+  for (const doc of docs) await ensureDocSha(doc);
+  const items = parsed.manifest.documents.map((saved) => {
+    const savedSha = (typeof saved.sha256 === 'string'
+      && SHA256_RE.test(saved.sha256)) ? saved.sha256 : null;
+    const existing = savedSha
+      ? docs.find((doc) => doc.sha256 === savedSha) || null
+      : null;
+    const compatible = existing
+      && docFormat(existing) === saved.format
+      && existing.numPages === saved.numPages
+      && (saved.paginationVersion === null
+        || saved.paginationVersion === undefined
+        || (existing.paginationVersion || null) === saved.paginationVersion);
+    const valid = validStatesAndBookmarks(saved, saved.numPages);
+    return {
+      saved, existing, compatible: Boolean(compatible),
+      savedRead: valid.states.filter((s) => s.state === 'read').length,
+      savedBookmarks: valid.bookmarks.length,
+      currentRead: existing
+        ? (statesByDoc.get(existing.id) || [])
+          .filter((s) => s.state === 'read').length : 0,
+      currentBookmarks: existing
+        ? (bookmarksByDoc.get(existing.id) || []).length : 0,
+      weight: saved.files.reduce((sum, f) => sum + f.size, 0),
+    };
+  });
+  app.completeRestore = {
+    file, parsed, items, cancel: null, restoring: false,
+  };
+  const exported = parsed.manifest.exportedAt
+    ? new Date(parsed.manifest.exportedAt) : null;
+  $('backup-restore-intro').textContent =
+    `Sauvegarde complète de ${plural(items.length, 'document')}`
+    + (exported && !Number.isNaN(exported.getTime())
+      ? `, créée le ${exported.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}`
+      : '')
+    + '. Coche les documents à restaurer. Pour un document déjà dans '
+    + 'ta bibliothèque, ta progression actuelle est gardée par défaut : '
+    + 'rien n\'est écrasé sans ton choix.';
+  const list = $('backup-restore-list');
+  list.innerHTML = '';
+  items.forEach((item, index) => {
+    const el = document.createElement('div');
+    el.className = 'backup-select-item';
+    const status = !item.existing
+      ? 'Nouveau dans ta bibliothèque'
+      : item.compatible
+        ? `Déjà dans ta bibliothèque : ${plural(item.currentRead, 'page')} lue${item.currentRead > 1 ? 's' : ''} ici, ${plural(item.currentBookmarks, 'signet')}`
+        : 'Déjà présent mais édition incompatible (format, pagination ou pages différents) : il ne sera pas touché';
+    el.innerHTML = `<label class="backup-check">
+        <input type="checkbox" data-restore-index="${index}" checked
+               ${item.existing && !item.compatible ? 'disabled' : ''}
+               aria-label="Restaurer ${escapeHtml(item.saved.title)}">
+        <span><span class="backup-doc-title">${escapeHtml(item.saved.title)}</span>
+        <span class="backup-doc-meta">${FORMAT_LABELS[item.saved.format]} · ${plural(item.saved.numPages, 'page')} · ${plural(item.savedRead, 'page')} lue${item.savedRead > 1 ? 's' : ''} dans la sauvegarde · ${plural(item.savedBookmarks, 'signet')}</span>
+        <span class="backup-doc-meta">Poids du document : environ ${formatBytes(item.weight)}</span>
+        <span class="backup-doc-meta">${escapeHtml(status)}</span></span>
+      </label>`
+      + (item.existing && item.compatible ? `<div class="backup-choice"
+          role="radiogroup" aria-label="Progression pour ${escapeHtml(item.saved.title)}">
+          <label><input type="radio" name="restore-choice-${index}" value="keep" checked>
+            Garder ma progression actuelle</label>
+          <label><input type="radio" name="restore-choice-${index}" value="replace">
+            Remplacer par celle de la sauvegarde</label>
+        </div>` : '');
+    list.appendChild(el);
+  });
+  $('backup-restore-progress-wrap').hidden = true;
+  $('btn-backup-restore-start').hidden = false;
+  $('btn-backup-restore-cancel').hidden = true;
+  $('btn-backup-restore-close').hidden = false;
+  const dialog = $('dialog-backup-restore');
+  dialog.returnValue = '';
+  dialog.showModal();
+}
+
+// Prépare et valide ENTIÈREMENT un document nouveau avant toute
+// écriture : extraction, CRC, empreintes, signatures, pages
+// dérivées ré-assainies. Échec = document refusé, rien d'écrit.
+async function prepareRestoredDocument(file, byPath, saved, cancel) {
+  const valid = validStatesAndBookmarks(saved, saved.numPages);
+  if (!valid) throw new CompleteBackupError('progression incohérente');
+  const extracted = new Map();
+  for (const f of saved.files) {
+    if (cancel && cancel.cancelled) throw new Error('__cancelled__');
+    const blob = await extractZipEntry(file, byPath.get(f.path), { cancel });
+    if (f.sha256) {
+      const sha = await sha256OfBlob(blob);
+      if (sha !== f.sha256) {
+        throw new CompleteBackupError(
+          `empreinte incohérente pour un fichier de « ${saved.title} » (sauvegarde corrompue ou modifiée)`);
+      }
+    }
+    extracted.set(f.path, blob);
+  }
+  const sourceFile = saved.files.find((f) => f.role === 'source');
+  let sourceBlob = null;
+  if (sourceFile) {
+    const raw = extracted.get(sourceFile.path);
+    sourceBlob = new Blob([raw],
+      { type: SOURCE_MIME[saved.format] || 'application/octet-stream' });
+    const signature = await fileSignature(
+      new File([raw], 'source')).catch(() => 'unknown');
+    if (saved.format === 'pdf' && signature !== 'pdf') {
+      throw new CompleteBackupError(`« ${saved.title} » n'est pas un vrai PDF`);
+    }
+    if (saved.format === 'docx' && signature !== 'zip') {
+      throw new CompleteBackupError(`« ${saved.title} » n'est pas un vrai document Word`);
+    }
+    if ((saved.format === 'txt' || saved.format === 'md')
+        && ['pdf', 'zip', 'ole', 'jpeg', 'png', 'webp', 'gif', 'bmp']
+          .includes(signature)) {
+      throw new CompleteBackupError(`« ${saved.title} » n'est pas du texte`);
+    }
+    if (saved.sha256 && SHA256_RE.test(saved.sha256)) {
+      const sha = await sha256OfBlob(raw);
+      if (sha && sha !== saved.sha256) {
+        throw new CompleteBackupError(
+          `empreinte du document incohérente pour « ${saved.title} »`);
+      }
+    }
+  }
+  const assets = [];
+  const assetIds = new Set();
+  for (const f of saved.files.filter((x) => x.role === 'asset')) {
+    if (typeof f.assetId !== 'string' || !f.assetId || f.assetId.length > 80
+        || assetIds.has(f.assetId) || !ASSET_EXTENSIONS[f.mime]) {
+      throw new CompleteBackupError(
+        `images incohérentes pour « ${saved.title} »`);
+    }
+    assetIds.add(f.assetId);
+    const raw = extracted.get(f.path);
+    const signature = await fileSignature(new File([raw], 'asset'))
+      .catch(() => 'unknown');
+    const expected = { 'image/jpeg': 'jpeg', 'image/png': 'png',
+      'image/webp': 'webp', 'image/gif': 'gif', 'image/bmp': 'bmp' }[f.mime];
+    if (signature !== expected) {
+      throw new CompleteBackupError(
+        `une image de « ${saved.title} » est corrompue ou d'un autre format`);
+    }
+    assets.push({
+      assetId: f.assetId,
+      blob: new Blob([raw], { type: f.mime }),
+      mime: f.mime,
+      name: typeof f.name === 'string' ? f.name.slice(0, 200) : null,
+    });
+  }
+  let pages = [];
+  const pagesFile = saved.files.find((f) => f.role === 'derived-pages');
+  if (pagesFile) {
+    let parsedPages;
+    try {
+      parsedPages = JSON.parse(await extracted.get(pagesFile.path).text());
+    } catch {
+      throw new CompleteBackupError(
+        `pages de lecture illisibles pour « ${saved.title} »`);
+    }
+    const rawPages = parsedPages && parsedPages.pages;
+    if (!Array.isArray(rawPages) || rawPages.length !== saved.numPages) {
+      throw new CompleteBackupError(
+        `pages de lecture incohérentes pour « ${saved.title} »`);
+    }
+    let totalChars = 0;
+    const seenPages = new Set();
+    for (const page of rawPages) {
+      if (!page || !Number.isInteger(page.page) || page.page < 1
+          || page.page > saved.numPages || seenPages.has(page.page)
+          || typeof page.html !== 'string' || typeof page.text !== 'string'
+          || (page.assetId !== undefined && !assetIds.has(page.assetId))) {
+        throw new CompleteBackupError(
+          `pages de lecture incohérentes pour « ${saved.title} »`);
+      }
+      seenPages.add(page.page);
+      totalChars += page.html.length + page.text.length;
+      if (totalChars > MAX_DERIVED_CHARS) {
+        throw new CompleteBackupError(
+          `pages de lecture trop grosses pour « ${saved.title} »`);
+      }
+    }
+    // Ré-assainissement systématique : une sauvegarde modifiée à
+    // la main ne doit jamais injecter de script dans le lecteur.
+    pages = [];
+    for (const page of [...rawPages].sort((a, b) => a.page - b.page)) {
+      pages.push({
+        page: page.page,
+        html: page.html ? await sanitizeHtml(page.html) : '',
+        text: page.text,
+        ...(page.assetId ? { assetId: page.assetId } : {}),
+      });
+    }
+    if (saved.format === 'images') {
+      // Empreinte d'ensemble vérifiée comme à l'import d'images.
+      const byAssetId = new Map(assets.map((a) => [a.assetId, a]));
+      const hashes = [];
+      for (const page of pages) {
+        const asset = byAssetId.get(page.assetId);
+        if (!asset) {
+          throw new CompleteBackupError(
+            `page image manquante pour « ${saved.title} »`);
+        }
+        hashes.push(await sha256OfBlob(asset.blob));
+      }
+      if (saved.sha256 && SHA256_RE.test(saved.sha256)
+          && hashes.every(Boolean)) {
+        const ensemble = await sha256Hex(
+          new TextEncoder().encode(hashes.join('\n')).buffer)
+          .catch(() => null);
+        if (ensemble && ensemble !== saved.sha256) {
+          throw new CompleteBackupError(
+            `empreinte d'ensemble incohérente pour « ${saved.title} »`);
+        }
+      }
+    }
+  }
+  const now = Date.now();
+  const doc = {
+    id: newDocId(),
+    title: saved.title.trim().slice(0, 120),
+    fileName: typeof saved.fileName === 'string'
+      ? saved.fileName.slice(0, 200) : null,
+    format: saved.format,
+    ...(saved.format !== 'pdf'
+      ? { paginationVersion: Number.isInteger(saved.paginationVersion)
+        ? saved.paginationVersion : PAGINATION_VERSION } : {}),
+    outline: validOutline(saved.outline, saved.numPages),
+    size: sourceBlob ? sourceBlob.size
+      : assets.reduce((sum, a) => sum + a.blob.size, 0),
+    numPages: saved.numPages,
+    blob: sourceBlob,
+    addedAt: Number.isFinite(saved.addedAt) ? saved.addedAt : now,
+    sha256: (typeof saved.sha256 === 'string' && SHA256_RE.test(saved.sha256))
+      ? saved.sha256 : null,
+    lastPage: Number.isInteger(saved.lastPage)
+      ? Math.min(Math.max(1, saved.lastPage), saved.numPages) : 1,
+    lastOpenedAt: Number.isFinite(saved.lastOpenedAt)
+      ? saved.lastOpenedAt : now,
+  };
+  return { doc, pages, assets, states: valid.states, bookmarks: valid.bookmarks };
+}
+
+// Écriture atomique d'un document restauré : document, pages
+// dérivées, assets, progression, signets et métadonnées dans
+// UNE transaction. Échec = ce document inchangé/absent.
+async function dbRestoreDocumentBundle(prepared) {
+  const { doc, pages, assets, states, bookmarks } = prepared;
+  await idbTx(
+    ['documents', 'derivedPages', 'derivedAssets', 'pageStates',
+      'bookmarks', 'docMeta'],
+    'readwrite', (tx) => {
+      tx.objectStore('documents').put(doc);
+      const pagesStore = tx.objectStore('derivedPages');
+      for (const page of pages) pagesStore.put({ docId: doc.id, ...page });
+      const assetsStore = tx.objectStore('derivedAssets');
+      for (const asset of assets) assetsStore.put({ docId: doc.id, ...asset });
+      const statesStore = tx.objectStore('pageStates');
+      for (const st of states) {
+        statesStore.put({ docId: doc.id, page: st.page, state: st.state });
+      }
+      const bookmarksStore = tx.objectStore('bookmarks');
+      for (const bm of bookmarks) {
+        bookmarksStore.put({ docId: doc.id, page: bm.page, name: bm.name });
+      }
+      tx.objectStore('docMeta').put({
+        docId: doc.id, title: doc.title, lastPage: doc.lastPage,
+        lastOpenedAt: doc.lastOpenedAt, sha256: doc.sha256,
+      });
+    });
+}
+
+async function runCompleteRestore() {
+  const state = app.completeRestore;
+  if (!state || state.restoring) return;
+  const chosen = [...document.querySelectorAll(
+    '#backup-restore-list input[type="checkbox"]:checked:not(:disabled)')]
+    .map((input) => Number(input.dataset.restoreIndex));
+  if (!chosen.length) {
+    toast('Aucun document choisi : coche au moins un document à restaurer.', 5000);
+    return;
+  }
+  state.restoring = true;
+  state.cancel = { cancelled: false };
+  const cancel = state.cancel;
+  $('btn-backup-restore-start').hidden = true;
+  $('btn-backup-restore-close').hidden = true;
+  $('btn-backup-restore-cancel').hidden = false;
+  document.querySelectorAll('#backup-restore-list input')
+    .forEach((input) => { input.disabled = true; });
+  const wrap = $('backup-restore-progress-wrap');
+  const bar = $('backup-restore-progress');
+  const fill = $('backup-restore-progress-fill');
+  const label = $('backup-restore-progress-label');
+  wrap.hidden = false;
+  const setProgress = (ratio, text) => {
+    const pct = Math.round(Math.min(1, Math.max(0, ratio)) * 100);
+    bar.setAttribute('aria-valuenow', String(pct));
+    fill.style.width = `${pct}%`;
+    label.textContent = text;
+  };
+  const summary = { added: [], replaced: [], kept: [], refused: [],
+    failed: [], skipped: [], cancelled: false };
+  try {
+    // 1) Valider et préparer TOUS les documents choisis avant la
+    //    première écriture.
+    const prepared = new Map();
+    for (let n = 0; n < chosen.length; n += 1) {
+      const item = state.items[chosen[n]];
+      if (cancel.cancelled) { summary.cancelled = true; break; }
+      setProgress(n / chosen.length,
+        `Vérification de la sauvegarde : ${item.saved.title}…`);
+      if (item.existing) {
+        const choice = document.querySelector(
+          `input[name="restore-choice-${chosen[n]}"]:checked`);
+        if (!choice || choice.value === 'keep') {
+          summary.kept.push(item.saved.title);
+          continue;
+        }
+        prepared.set(chosen[n], { kind: 'replace', item });
+        continue;
+      }
+      try {
+        const bundle = await prepareRestoredDocument(
+          state.file, state.parsed.byPath, item.saved, cancel);
+        prepared.set(chosen[n], { kind: 'new', item, bundle });
+      } catch (err) {
+        if (err && err.message === '__cancelled__') {
+          summary.cancelled = true;
+          break;
+        }
+        summary.refused.push({
+          title: item.saved.title,
+          reason: err instanceof CompleteBackupError
+            ? err.message : 'document illisible dans la sauvegarde',
+        });
+      }
+    }
+    // 2) Espace nécessaire pour les nouveaux documents, annoncé
+    //    honnêtement avant de commencer à écrire.
+    const newBytes = [...prepared.values()]
+      .filter((p) => p.kind === 'new')
+      .reduce((sum, p) => sum + p.item.weight, 0);
+    if (!summary.cancelled && newBytes > 0
+        && navigator.storage && navigator.storage.estimate) {
+      const estimate = await navigator.storage.estimate().catch(() => null);
+      if (estimate && Number.isFinite(estimate.quota)
+          && Number.isFinite(estimate.usage)
+          && newBytes > (estimate.quota - estimate.usage) * 0.95) {
+        throw new CompleteBackupError(
+          `pas assez de place sur cet appareil pour restaurer ces documents `
+          + `(environ ${formatBytes(newBytes)} nécessaires). `
+          + 'Libère de l\'espace puis réimporte la sauvegarde : '
+          + 'rien n\'a été commencé.');
+      }
+    }
+    // 3) Écritures, atomiques par document.
+    const toWrite = [...prepared.entries()];
+    for (let n = 0; n < toWrite.length; n += 1) {
+      const [, plan] = toWrite[n];
+      if (cancel.cancelled) { summary.cancelled = true; break; }
+      setProgress((n + 1) / Math.max(1, toWrite.length),
+        `Restauration : ${plan.item.saved.title}…`);
+      try {
+        if (plan.kind === 'new') {
+          await dbRestoreDocumentBundle(plan.bundle);
+          summary.added.push({
+            title: plan.bundle.doc.title,
+            count: plan.bundle.states.length,
+            bookmarks: plan.bundle.bookmarks.length,
+          });
+        } else {
+          const valid = validStatesAndBookmarks(
+            plan.item.saved, plan.item.saved.numPages);
+          const updatedDoc = { ...plan.item.existing };
+          if (Number.isInteger(plan.item.saved.lastPage)) {
+            updatedDoc.lastPage = Math.min(
+              Math.max(1, plan.item.saved.lastPage),
+              plan.item.existing.numPages);
+          }
+          await dbReplaceDocProgress(updatedDoc, valid.states, valid.bookmarks);
+          await dbPutDocMeta(plan.item.existing.id,
+            { title: plan.item.saved.title.trim().slice(0, 120) })
+            .catch(() => {});
+          if (app.doc && app.doc.id === plan.item.existing.id) {
+            app.session = null; updateSessionUi(); stopRevision();
+            app.doc.title = plan.item.saved.title;
+            app.doc.lastPage = updatedDoc.lastPage;
+            app.states = new Map(valid.states.map((st) => [st.page, st.state]));
+            app.bookmarks = new Map(
+              valid.bookmarks.map((bm) => [bm.page, bm.name]));
+            updateReaderUi();
+          }
+          summary.replaced.push({
+            title: plan.item.saved.title,
+            count: valid.states.length,
+            bookmarks: valid.bookmarks.length,
+          });
+        }
+      } catch (err) {
+        console.error(err);
+        summary.failed.push({ title: plan.item.saved.title });
+      }
+    }
+    if (summary.cancelled) {
+      const doneTitles = new Set([
+        ...summary.added.map((x) => x.title),
+        ...summary.replaced.map((x) => x.title),
+        ...summary.kept, ...summary.refused.map((x) => x.title),
+        ...summary.failed.map((x) => x.title),
+      ]);
+      for (const index of chosen) {
+        const title = state.items[index].saved.title;
+        if (!doneTitles.has(title)) summary.skipped.push(title);
+      }
+    }
+  } catch (err) {
+    $('dialog-backup-restore').close();
+    if (err instanceof CompleteBackupError) {
+      showBackupResult('Restauration de la sauvegarde complète',
+        `<p>⚠️ ${escapeHtml(err.message)}</p>`);
+    } else {
+      console.error(err);
+      toast('La restauration a échoué. Ta bibliothèque est intacte.', 7000);
+    }
+    state.restoring = false;
+    state.cancel = null;
+    await renderLibrary();
+    return;
+  }
+  state.restoring = false;
+  state.cancel = null;
+  $('dialog-backup-restore').close();
+  app.storageSizes = null; // les poids par document ont changé
+  await renderLibrary();
+  const lines = [];
+  const docLine = (r) => `<li><strong>${escapeHtml(r.title)}</strong> — `
+    + `${plural(r.count, 'page')} marquée${r.count > 1 ? 's' : ''}, `
+    + `${plural(r.bookmarks, 'signet')}</li>`;
+  if (summary.added.length) {
+    lines.push('<p>✅ Documents restaurés avec leur progression :</p><ul>'
+      + summary.added.map(docLine).join('') + '</ul>');
+  }
+  if (summary.replaced.length) {
+    lines.push('<p>✅ Progression remplacée par celle de la sauvegarde pour :</p><ul>'
+      + summary.replaced.map(docLine).join('') + '</ul>');
+  }
+  if (summary.kept.length) {
+    lines.push('<p>📚 Déjà dans ta bibliothèque, progression actuelle gardée :</p><ul>'
+      + summary.kept.map((t) => `<li><strong>${escapeHtml(t)}</strong></li>`).join('')
+      + '</ul>');
+  }
+  if (summary.refused.length) {
+    lines.push('<p>⚠️ Documents refusés (sauvegarde corrompue ou modifiée), '
+      + 'rien n\'a été écrit pour eux :</p><ul>'
+      + summary.refused.map((r) => `<li><strong>${escapeHtml(r.title)}</strong> — ${escapeHtml(r.reason)}</li>`).join('')
+      + '</ul>');
+  }
+  if (summary.failed.length) {
+    lines.push('<p>⚠️ Restauration échouée (stockage peut-être plein), '
+      + 'ces documents sont inchangés. Libère de l\'espace puis réessaie :</p><ul>'
+      + summary.failed.map((f) => `<li><strong>${escapeHtml(f.title)}</strong></li>`).join('')
+      + '</ul>');
+  }
+  if (summary.cancelled) {
+    lines.push('<p>⏹ Restauration annulée.'
+      + (summary.skipped.length
+        ? ' Documents non restaurés :</p><ul>'
+          + summary.skipped.map((t) => `<li><strong>${escapeHtml(t)}</strong></li>`).join('')
+          + '</ul>'
+        : '</p>'));
+  }
+  if (!lines.length) lines.push('<p>Aucun document restauré.</p>');
+  showBackupResult('Restauration de la sauvegarde complète', lines.join(''));
+}
+
+async function importCompleteBackup(file) {
+  if (file.size > ZIP_MAX_TOTAL_BYTES) {
+    toast('Ce fichier est trop gros pour être une sauvegarde complète (maximum 1 Go).', 7000);
+    return;
+  }
+  let parsed;
+  try {
+    parsed = await parseCompleteBackup(file);
+  } catch (err) {
+    if (err instanceof CompleteBackupError) {
+      toast(`Sauvegarde complète invalide : ${err.message}.`, 9000);
+      return;
+    }
+    throw err;
+  }
+  await openCompleteRestore(file, parsed);
+}
+
 function showBackupResult(title, html) {
   $('backup-result-title').textContent = title;
   $('backup-result-text').innerHTML = html;
@@ -3724,6 +4925,17 @@ function showBackupResult(title, html) {
 }
 
 async function importBackup(file) {
+  // Distinction par signature, pas par extension : ZIP = sauvegarde
+  // complète, sinon JSON = sauvegarde de la progression (v1 à v4).
+  const head = new Uint8Array(await file.slice(0, 4).arrayBuffer()
+    .catch(() => new ArrayBuffer(0)));
+  const isZip = head[0] === 0x50 && head[1] === 0x4B
+    && ((head[2] === 0x03 && head[3] === 0x04)
+      || (head[2] === 0x05 && head[3] === 0x06));
+  if (isZip) {
+    await importCompleteBackup(file);
+    return;
+  }
   if (file.size > 10 * 1024 * 1024) {
     toast('Ce fichier est trop gros pour être une sauvegarde (maximum 10 Mo).', 6000);
     return;
@@ -4010,6 +5222,46 @@ function bindEvents() {
       console.error(err);
       toast('L\'export a échoué. Réessaie.', 5000);
     });
+  });
+  $('btn-export-complete').addEventListener('click', () => {
+    openCompleteExport().catch((err) => {
+      console.error(err);
+      toast('Impossible de préparer la sauvegarde complète. Réessaie.', 6000);
+    });
+  });
+  $('btn-backup-export-create').addEventListener('click', () => {
+    createCompleteBackup().catch(reportUnexpected);
+  });
+  $('btn-backup-export-cancel').addEventListener('click', () => {
+    if (app.completeExport && app.completeExport.cancel) {
+      app.completeExport.cancel.cancelled = true;
+    }
+  });
+  $('btn-backup-export-close').addEventListener('click', () => {
+    $('dialog-backup-export').close();
+  });
+  $('dialog-backup-export').addEventListener('cancel', (event) => {
+    if (app.completeExport && app.completeExport.creating) {
+      event.preventDefault();
+      if (app.completeExport.cancel) app.completeExport.cancel.cancelled = true;
+    }
+  });
+  $('btn-backup-restore-start').addEventListener('click', () => {
+    runCompleteRestore().catch(reportUnexpected);
+  });
+  $('btn-backup-restore-cancel').addEventListener('click', () => {
+    if (app.completeRestore && app.completeRestore.cancel) {
+      app.completeRestore.cancel.cancelled = true;
+    }
+  });
+  $('btn-backup-restore-close').addEventListener('click', () => {
+    $('dialog-backup-restore').close();
+  });
+  $('dialog-backup-restore').addEventListener('cancel', (event) => {
+    if (app.completeRestore && app.completeRestore.restoring) {
+      event.preventDefault();
+      if (app.completeRestore.cancel) app.completeRestore.cancel.cancelled = true;
+    }
   });
   $('backup-input').addEventListener('change', async (event) => {
     const [file] = event.target.files;

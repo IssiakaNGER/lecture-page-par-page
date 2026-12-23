@@ -112,7 +112,9 @@ const client = await page.createCDPSession();
 await client.send('Page.setDownloadBehavior',{behavior:'allow',downloadPath:'tests/fixtures/dl'});
 fs.mkdirSync('tests/fixtures/dl',{recursive:true});
 for (const f of fs.readdirSync('tests/fixtures/dl')) fs.unlinkSync('tests/fixtures/dl/'+f);
-await page.click('#btn-export-backup'); await sleep(1500);
+// Clic évalué : le tap émulé est décalé d'une hauteur de bouton sur
+// cette carte basse de page (constaté v1.6.0), l'export lui-même est réel.
+await page.evaluate(()=>document.querySelector('#btn-export-backup').click()); await sleep(1500);
 const dl = fs.readdirSync('tests/fixtures/dl');
 check('export téléchargé', dl.length===1, dl.join(','));
 let backup=null;

@@ -41,15 +41,38 @@ la marques comme **lue**, et l'application te ramène toujours à la
   secondes.
 - **Marquer une plage** : restaurer d'un coup une progression déjà faite
   (par exemple les pages 1 à 18).
-- **Sauvegarde de la progression** : exporter tes pages lues et tes signets en JSON et
-  les réimporter sur un autre téléphone ou navigateur. Chaque document est
-  identifié par son empreinte SHA-256 : la progression se rattache au
-  document exact, même entre deux éditions de même titre.
+- **Sauvegardes** : exporter tes pages lues et tes signets en JSON et
+  les réimporter sur un autre téléphone ou navigateur (chaque document est
+  identifié par son empreinte SHA-256), ou exporter une **sauvegarde
+  complète** ZIP avec les documents choisis, leur progression et leurs
+  signets, pour tout retrouver d'un coup sur un nouvel appareil.
 - **Modes Clair, Sépia et Nuit** : interface et page teintées en
   douceur pour lire le soir sans éblouissement ; préférence mémorisée
   sur l'appareil.
 - **Hors ligne complet** après la première visite, **aucun compte**,
   aucune publicité, aucun suivi.
+
+## Sauvegarde complète v1.6.0
+
+- **Sauvegarde complète en option** : à côté de la sauvegarde légère de
+  la progression (inchangée), un fichier ZIP contenant les documents
+  choisis par cases à cocher — poids par document et poids total
+  affichés — avec leur progression, leurs signets et leur reprise.
+  Avertissement en toutes lettres : le fichier contient les documents
+  eux-mêmes, en clair, à garder en lieu sûr. Création 100 % locale,
+  avec progression et annulation, sans bibliothèque supplémentaire.
+- **Restauration sûre** : l'import accepte les deux formats (ZIP
+  complet et JSON de progression, anciennes sauvegardes comprises),
+  valide tout avant d'écrire (empreintes SHA-256, tailles, chemins,
+  pages ré-assainies), permet de choisir les documents à restaurer,
+  et ne crée jamais de doublon : pour un document déjà présent, la
+  progression actuelle est gardée par défaut, le remplacement se
+  choisit document par document. Résumé de restauration en toutes
+  lettres.
+- **Dates distinctes** pour la dernière sauvegarde de la progression
+  et la dernière sauvegarde complète ; le rappel d'avancement est
+  réarmé par une sauvegarde complète seulement si tous les documents
+  y sont inclus.
 
 ## Révision et zoom aux doigts v1.5.0
 

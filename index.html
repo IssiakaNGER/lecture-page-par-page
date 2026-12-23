@@ -94,16 +94,22 @@
 
     <section id="library-list" class="library-list" aria-live="polite"></section>
 
-    <section class="card backup" aria-label="Sauvegarde de la progression">
-      <h2>Sauvegarde de ta progression</h2>
-      <p>Exporte tes pages lues et tes signets dans un petit fichier, puis importe-le sur un
-         autre téléphone ou navigateur pour retrouver ta place. Les documents
-         eux-mêmes ne sont pas dans la sauvegarde : réimporte-les d'abord,
-         la progression se rattache au document exact grâce à son empreinte.</p>
+    <section class="card backup" aria-label="Sauvegarde">
+      <h2>Sauvegarde</h2>
+      <p><strong>Sauvegarde de la progression</strong> : un petit fichier avec tes pages
+         lues et tes signets, à importer sur un autre téléphone ou navigateur
+         pour retrouver ta place. Les documents eux-mêmes n'y sont pas :
+         réimporte-les d'abord, la progression se rattache au document exact
+         grâce à son empreinte.</p>
+      <p><strong>Sauvegarde complète</strong> : un fichier ZIP avec les documents
+         que tu choisis, leur progression et leurs signets. Sur un nouvel
+         appareil, tout revient d'un coup, sans réimporter les livres un par un.</p>
       <p id="backup-last" class="backup-last" role="status"></p>
+      <p id="backup-complete-last" class="backup-last" role="status"></p>
       <div class="backup-actions">
         <button id="btn-export-backup" class="btn btn-outline" type="button">⬇ Exporter la progression</button>
-        <input id="backup-input" class="file-input-accessible" type="file" accept="application/json,.json" aria-label="Importer une sauvegarde">
+        <button id="btn-export-complete" class="btn btn-outline" type="button">⬇ Exporter une sauvegarde complète (avec les documents)</button>
+        <input id="backup-input" class="file-input-accessible" type="file" accept="application/json,.json,application/zip,.zip" aria-label="Importer une sauvegarde">
         <label class="btn btn-outline" for="backup-input">⬆ Importer une sauvegarde</label>
       </div>
       <div class="storage-usage" aria-live="polite">
@@ -116,7 +122,7 @@
     <footer class="app-footer">
       <p id="storage-note">Documents, progression et signets sont sauvegardés automatiquement sur cet appareil.</p>
       <p class="footer-links">
-        <span>Lecture page par page · <span id="app-version">v1.5.0</span></span>
+        <span>Lecture page par page · <span id="app-version">v1.6.0</span></span>
         <button id="btn-share" class="btn btn-ghost footer-share" type="button">↗ Partager</button>
         <a href="privacy.html">Confidentialité</a>
         <a href="https://github.com/IssiakaNGER/lecture-page-par-page/issues" target="_blank" rel="noopener noreferrer">Donner un retour</a>
@@ -387,6 +393,53 @@
         <button id="btn-reference-reread" class="btn btn-primary" type="button" hidden>🔖 Relire ces pages</button>
         <button id="btn-reference-bookmarks" class="btn btn-primary" type="button" hidden>📌 Voir mes signets</button>
         <button id="btn-reference-close" class="btn btn-outline" type="button">Fermer</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="dialog-backup-export" aria-labelledby="backup-export-title">
+    <div class="backup-dialog">
+      <h3 id="backup-export-title">Sauvegarde complète</h3>
+      <p class="backup-warning">⚠️ Ce fichier contient tes documents eux-mêmes,
+         avec ta progression et tes signets. Garde-le en lieu sûr, comme les
+         documents originaux. Il n'est envoyé nulle part : c'est toi qui
+         choisis où le conserver.</p>
+      <p class="hint">Coche les documents à inclure dans la sauvegarde.</p>
+      <div id="backup-export-list" class="backup-select-list"></div>
+      <p id="backup-export-total" class="backup-total" role="status" aria-live="polite"></p>
+      <div id="backup-export-progress-wrap" hidden>
+        <div class="progress-track" role="progressbar" id="backup-export-progress"
+             aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"
+             aria-label="Préparation de la sauvegarde complète">
+          <div class="progress-fill" id="backup-export-progress-fill" style="width:0%"></div>
+        </div>
+        <p id="backup-export-progress-label" class="hint" role="status" aria-live="polite"></p>
+      </div>
+      <div class="dialog-actions dialog-actions-col">
+        <button id="btn-backup-export-create" class="btn btn-primary" type="button">Créer la sauvegarde complète</button>
+        <button id="btn-backup-export-cancel" class="btn btn-outline" type="button" hidden>Annuler la création</button>
+        <button id="btn-backup-export-close" class="btn btn-ghost" type="button">Fermer sans créer</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="dialog-backup-restore" aria-labelledby="backup-restore-title">
+    <div class="backup-dialog">
+      <h3 id="backup-restore-title">Restaurer une sauvegarde complète</h3>
+      <p class="hint" id="backup-restore-intro"></p>
+      <div id="backup-restore-list" class="backup-select-list"></div>
+      <div id="backup-restore-progress-wrap" hidden>
+        <div class="progress-track" role="progressbar" id="backup-restore-progress"
+             aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"
+             aria-label="Restauration de la sauvegarde complète">
+          <div class="progress-fill" id="backup-restore-progress-fill" style="width:0%"></div>
+        </div>
+        <p id="backup-restore-progress-label" class="hint" role="status" aria-live="polite"></p>
+      </div>
+      <div class="dialog-actions dialog-actions-col">
+        <button id="btn-backup-restore-start" class="btn btn-primary" type="button">Restaurer les documents choisis</button>
+        <button id="btn-backup-restore-cancel" class="btn btn-outline" type="button" hidden>Annuler la restauration</button>
+        <button id="btn-backup-restore-close" class="btn btn-ghost" type="button">Fermer sans restaurer</button>
       </div>
     </div>
   </dialog>
