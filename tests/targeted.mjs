@@ -1685,13 +1685,21 @@ const idbDocs=(page)=>page.evaluate(()=>new Promise((res,rej)=>{
       &&m.text.includes('Nouvelle version disponible')&&m.overflow<=0,
       JSON.stringify(m));
   }
-  for(const cfg of [{w:360,h:800,font:16},{w:320,h:700,font:16},{w:360,h:800,font:20}]){
+  // v1.6.2 : la hauteur du prompt dépend de la police de
+  // l'appareil (run GitHub n° 33 : 116 px à 360/police 20, contre
+  // 91 en local, une ligne de plus) ; l'invariant utilisateur
+  // n'est pas une hauteur exacte mais l'empilement sans
+  // chevauchement, écart ≥ 8, cibles ≥ 44, sans débordement.
+  // Les plafonds de hauteur restent un garde-fou anti-gros ovale,
+  // dimensionnés pour une ligne de plus selon la police.
+  for(const cfg of [{w:360,h:800,font:16},{w:320,h:700,font:16},{w:360,h:800,font:20},{w:360,h:800,font:24}]){
     await page.setViewport({width:cfg.w,height:cfg.h,isMobile:true,hasTouch:true});
     await page.evaluate((f)=>{document.documentElement.style.fontSize=f+'px';},cfg.font);
     await showToasts(); await sleep(250);
     const m=await measure(); console.log(`prompt v1.4.9 ${cfg.w}/${cfg.font}:`,JSON.stringify(m));
     check(`v1.4.9 prompt+toast ${cfg.w}px police ${cfg.font} : fins, cibles ≥44, sans chevauchement`,
-      m.uh<=(cfg.font>16?100:84)&&m.th<=92&&!m.overlap
+      m.uh<=(cfg.font>=24?140:cfg.font>16?120:84)&&m.th<=(cfg.font>=24?100:92)&&!m.overlap
+      &&m.tbottom-(m.ubottom+m.uh)>=8
       &&m.rw>=44&&m.rh>=44&&m.dw>=44&&m.dh>=44&&m.overflow<=0,
       JSON.stringify(m));
   }

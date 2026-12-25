@@ -52,6 +52,17 @@ la marques comme **lue**, et l'application te ramène toujours à la
 - **Hors ligne complet** après la première visite, **aucun compte**,
   aucune publicité, aucun suivi.
 
+## Avis empilés v1.6.2
+
+- **Toast et avis de mise à jour** : les deux avis du bas de
+  l'écran sont maintenant empilés l'un au-dessus de l'autre,
+  avec un écart constant, quelle que soit la taille de police
+  du téléphone. Avant, leurs positions fixes pouvaient se
+  chevaucher quand l'avis de mise à jour grandissait d'une
+  ligne (police agrandie ou police un peu plus large selon
+  l'appareil). Seul, chaque avis garde exactement sa position
+  habituelle, sur mobile comme sur ordinateur.
+
 ## Correction d'affichage v1.6.1
 
 - **Libellés longs** : les boutons à libellé long (par exemple

@@ -948,6 +948,50 @@ body.immersive .image-page, .reader-stage:fullscreen .image-page { margin: auto;
   }
 }
 
+/* ---------- Avis empilés v1.6.2 ----------
+   Le toast générique et l'avis de mise à jour vivaient à des
+   positions fixes indépendantes (bas 112 et bas 12 sur mobile) :
+   dès que le prompt grandissait d'une ligne — police agrandie,
+   ou police un peu plus large selon l'appareil (run GitHub
+   n° 33 : hauteur 116 au lieu de 91) — les deux se
+   chevauchaient. Ils vivent maintenant dans une pile : le toast
+   au-dessus du prompt, écart constant, quelle que soit la
+   hauteur de chacun. Seul, chacun garde exactement sa position
+   d'avant (mobile : prompt bas 12, toast bas 112 ; ordinateur :
+   prompt bas 176, toast bas 112). Sur mobile, le texte du
+   prompt a aussi plus de place (marges et écart resserrés,
+   texte à 0,92 em) : à 360 px police 20, la première ligne
+   dispose de 135 px pour 107 px de texte, au lieu de 119 px
+   pour 117 px — une marge de 2 px seulement, d'où l'échec. */
+.toast-stack {
+  position: fixed; left: 50%; transform: translateX(-50%);
+  bottom: calc(176px + env(safe-area-inset-bottom));
+  display: flex; flex-direction: column; align-items: center;
+  gap: 14px; z-index: 101; max-width: 94vw; pointer-events: none;
+}
+.toast-stack .toast, .toast-stack .update-toast {
+  position: static; left: auto; right: auto; bottom: auto;
+  transform: none; pointer-events: none;
+}
+.toast-stack .update-toast { pointer-events: auto; }
+.toast-stack:has(> #update-toast[hidden]) {
+  bottom: calc(112px + env(safe-area-inset-bottom));
+}
+@media (max-width: 899px) {
+  .toast-stack {
+    left: 12px; right: 12px; transform: none; max-width: none;
+    bottom: calc(12px + env(safe-area-inset-bottom));
+    align-items: stretch; gap: 12px;
+  }
+  .toast-stack:has(> #update-toast[hidden]) {
+    bottom: calc(112px + env(safe-area-inset-bottom));
+  }
+  .update-toast { gap: 6px; padding: 8px 8px 8px 12px; }
+  .update-toast .btn { padding: 10px 10px; }
+  .update-toast .update-dismiss { padding: 10px 0; }
+  .update-toast span { font-size: 0.92em; overflow-wrap: anywhere; }
+}
+
 /* ---------- Sauvegarde complète v1.6.0 ---------- */
 #dialog-backup-export, #dialog-backup-restore {
   width: min(94vw, 560px); max-height: 88dvh;
