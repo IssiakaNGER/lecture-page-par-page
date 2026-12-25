@@ -15,7 +15,64 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  test:
+    name: Tests de non-régression
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Chrome
+        id: setup-chrome
+        uses: browser-actions/setup-chrome@v2
+        with:
+          chrome-version: stable
+      - name: Installer puppeteer-core (version épinglée, tests uniquement)
+        run: npm install --no-save --no-audit --no-fund puppeteer-core@26.3.0
+      - name: Assembler le site comme pour le déploiement
+        run: |
+          mkdir -p _site
+          cp index.html styles.css app.js manifest.webmanifest sw.js _site/
+          cp -r vendor _site/
+          base64 -d binary-assets.zip.b64 > /tmp/binary-assets.zip
+          unzip -o -q /tmp/binary-assets.zip -d _site
+          test -f _site/icons/icon-192.png
+          test -f _site/icons/icon-512.png
+          test -f _site/icons/icon-maskable-512.png
+          echo "Site files: $(find _site -type f | wc -l)"
+          # Les tests tournent dans _site (privacy.html y est) ;
+          # README et tests/ ne sont copiés que pour eux, jamais déployés.
+          cp README.md _site/
+          cp -r tests _site/
+      - name: Générer les fixtures de test
+        working-directory: _site
+        run: python3 tests/gen-fixtures.py
+      - name: Cohérence des versions
+        working-directory: _site
+        run: node tests/version-coherence.mjs
+      - name: Suite principale (e2e)
+        working-directory: _site
+        env:
+          CHROME: ${{ steps.setup-chrome.outputs.chrome-path }}
+        run: |
+          VERSION=$(grep -o "const APP_VERSION = 'v[0-9.]*'" app.js | grep -o "v[0-9.]*")
+          echo "Version testée : $VERSION"
+          CHROME="$CHROME" ROOT="$PWD" LABEL=ci EXPECT_VERSION="$VERSION" \
+            EXPECT_SHA=1 EXPECT_DESKTOP=1 node tests/e2e.mjs
+      - name: Tests ciblés
+        working-directory: _site
+        env:
+          CHROME: ${{ steps.setup-chrome.outputs.chrome-path }}
+        # OLD_ROOT = même version : la montée depuis la version
+        # précédente reste vérifiée en local avant chaque publication.
+        run: CHROME="$CHROME" ROOT="$PWD" OLD_ROOT="$PWD" node tests/targeted.mjs
+
   deploy:
+    needs: test
     runs-on: ubuntu-latest
     environment:
       name: github-pages
