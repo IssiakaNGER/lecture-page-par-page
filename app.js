@@ -1,4 +1,4 @@
-// Lecture page par page — v1.6.2 publique, 100 % locale.
+// Lecture page par page — v1.6.3 publique, 100 % locale.
 // Les documents et la progression vivent dans IndexedDB, sur l'appareil.
 // Aucune donnée n'est envoyée sur le réseau.
 
@@ -9,6 +9,666 @@ pdfjsLib.GlobalWorkerOptions.workerSrc =
 
 const CMAP_URL = new URL('./vendor/cmaps/', import.meta.url).href;
 const STANDARD_FONT_URL = new URL('./vendor/standard_fonts/', import.meta.url).href;
+
+/* ============================================================
+   Langues (v1.6.3) : extraction mécanique de tous les textes
+   d'interface dans un dictionnaire français unique, sans aucun
+   changement visible. Le HTML statique porte les mêmes textes en
+   français (premier rendu, sans JavaScript) avec des attributs
+   data-i18n* ; applyI18n() les remplace par le dictionnaire.
+   Le JavaScript dynamique passe par la fonction t(cle, variables).
+   Une entrée peut être un objet pluriel { one, other, ... } :
+   la catégorie vient de Intl.PluralRules, le compteur est la
+   variable {count}. Repli : langue courante, puis français,
+   puis la clé elle-même (le contrôle de parité des tests
+   empêche toute clé manquante ou inutilisée).
+   L'anglais (v1.7.0) ajoutera son dictionnaire et un sélecteur
+   explicite ; l'arabe viendra ensuite, en projet RTL séparé.
+   Aucun sélecteur visible dans cette version.
+   ============================================================ */
+
+const FR = {
+  "aLaPage": "à la page ",
+  "aLire": "À lire",
+  "aRelire": "🔖 À relire",
+  "aRelireMeta": "à relire",
+  "addHint": "PDF, Word, texte, Markdown, ou plusieurs images qui forment un seul livre, dans l'ordre naturel des noms (1, 2, 10…). Tout reste sur cet appareil, rien n'est envoyé sur Internet.",
+  "affichage": "Affichage",
+  "affichageClair": "Affichage clair",
+  "affichageNuit": "Affichage nuit",
+  "affichageSepia": "Affichage sépia",
+  "agrandir": "Agrandir",
+  "ajoutDe": "Ajout de « {label} »…",
+  "ajouterDocument": "Ajouter un document",
+  "ajouterDocumentBouton": "＋ Ajouter un document",
+  "ajouterUnSignet": "📌 Ajouter un signet",
+  "ajouterUnSignetTitre": "Ajouter un signet",
+  "aller": "Aller",
+  "allerALaPage": "{title}, aller à la page {page}.{excerptText}",
+  "annuler": "Annuler",
+  "annulerCreation": "Annuler la création",
+  "annulerRecherche": "Annuler la recherche",
+  "annulerRestauration": "Annuler la restauration",
+  "appNameVersion": "Lecture page par page · ",
+  "applicationCachesEtCopieTemporaireDuNavigateur": "Application, caches et copie temporaire du navigateur : environ {size}",
+  "applicationEtCachesEnviron": "Application et caches : environ {size}",
+  "applicationEtCachesInclusDansLEstimation": "Application et caches inclus dans l'estimation du navigateur.",
+  "applicationEtCachesNonMesurablesDansCe": "Application et caches : non mesurables dans ce navigateur (quelques mégaoctets en général).",
+  "applicationInstalleeBonneLecture": "Application installée. Bonne lecture !",
+  "arabeEnImageNonRecherchable": "Ce document ne contient pas de texte arabe que l'application peut lire : son arabe est peut-être en image. La recherche couvre le reste du texte ; les signets et les pages « à relire » restent disponibles.",
+  "arreterSession": "Arrêter la session",
+  "aucunDocumentChoisiCocheAuMoinsUn": "Aucun document choisi : coche au moins un document.",
+  "aucunDocumentChoisiRestauration": "Aucun document choisi : coche au moins un document à restaurer.",
+  "aucunDocumentRestaure": "<p>Aucun document restauré.</p>",
+  "aucunResultatPourDansCeDocument": "Aucun résultat pour « {query} » dans ce document.",
+  "aucunSignetNeCorrespondAEssaieUn": "Aucun signet ne correspond à « {query} ». Essaie un autre mot-clé, ou efface la recherche pour voir tous les signets.",
+  "aucunSignetPourLInstantOuvreUne": "Aucun signet pour l'instant. Ouvre une page importante, puis utilise « 📌 Ajouter un signet » pour la retrouver en un geste.",
+  "aucunePageARelireMarqueUnePage": "Aucune page « à relire ». Marque une page avec le bouton « 🔖 Marquer à relire » pour la retrouver ici.",
+  "aucunePageNeContientEssaieUnMot": "Aucune page ne contient « {query} ». Essaie un mot plus court ou sans accent.",
+  "aucunePageNeContientEtUnePartie": "Aucune page ne contient « {query} », et une partie de l'arabe de ce document semble composée de glyphes sans correspondance Unicode, donc non recherchables. Les signets et les pages « à relire » restent disponibles.",
+  "aucunePageNeContientLesVoyellesHarakat": "Aucune page ne contient « {query} ». Les voyelles (harakat) sont déjà ignorées : essaie un mot plus court, ou une autre forme du mot.",
+  "aucuneSauvegardeCompleteExporteePourLeMoment": "Aucune sauvegarde complète exportée pour le moment.",
+  "aucuneSauvegardeExporteePourLeMoment": "Aucune sauvegarde exportée pour le moment.",
+  "aucuneSauvegardeExporteePourLeMomentSi": "⚠️ Aucune sauvegarde exportée pour le moment : si cet appareil est perdu ou réinitialisé, ta progression le sera aussi. Un export prend quelques secondes.",
+  "backupCompleteText": "<strong>Sauvegarde complète</strong> : un fichier ZIP avec les documents que tu choisis, leur progression et leurs signets. Sur un nouvel appareil, tout revient d'un coup, sans réimporter les livres un par un.",
+  "backupExportHint": "Coche les documents à inclure dans la sauvegarde.",
+  "backupMetaPagesLues": {
+    "one": "{count} page lue",
+    "other": "{count} pages lues"
+  },
+  "backupMetaPagesLuesSauvegarde": {
+    "one": "{count} page lue dans la sauvegarde",
+    "other": "{count} pages lues dans la sauvegarde"
+  },
+  "backupProgressText": "<strong>Sauvegarde de la progression</strong> : un petit fichier avec tes pages lues et tes signets, à importer sur un autre téléphone ou navigateur pour retrouver ta place. Les documents eux-mêmes n'y sont pas : réimporte-les d'abord, la progression se rattache au document exact grâce à son empreinte.",
+  "backupWarning": "⚠️ Ce fichier contient tes documents eux-mêmes, avec ta progression et tes signets. Garde-le en lieu sûr, comme les documents originaux. Il n'est envoyé nulle part : c'est toi qui choisis où le conserver.",
+  "bibliothequeRetour": "‹ Bibliothèque",
+  "bookmarkFilterPlaceholder": "Un mot-clé du nom du signet…",
+  "bookmarkNamePlaceholder": "Ex. Dosage, Conduite à tenir…",
+  "carteBouton": "▦ Carte",
+  "ceDocumentNeContientPasDeSommaire": "Ce document ne contient pas de sommaire intégré. Tes signets peuvent te servir de sommaire personnel.",
+  "ceDocumentNeContientPasDeTexte": "Ce document ne contient pas de texte recherchable. Les signets et les pages « à relire » restent disponibles pour retrouver tes endroits importants.",
+  "ceDocumentVientDEtreSupprime": "Ce document vient d'être supprimé.",
+  "ceDocumentWordContientTropDImages": "Ce document Word contient trop d'images pour être converti en toute sécurité. Convertis-le en PDF pour l'ajouter.",
+  "ceFichierDocxEstIllisibleVerifieQu": "ce fichier .docx est illisible : vérifie qu'il s'ouvre dans Word, puis réexporte-le",
+  "ceFichierEstTropGrosPourEtre": "Ce fichier est trop gros pour être une sauvegarde complète (maximum 1 Go).",
+  "ceFichierNEstPasDuTexte": "ce fichier n'est pas du texte malgré son extension : vérifie l'extension ou réexporte-le au bon format",
+  "ceFichierNEstPasUneSauvegarde": "ce fichier n'est pas une sauvegarde complète de Lecture page par page",
+  "ceFichierPorteLExtensionPdfMais": "ce fichier porte l'extension .pdf mais n'est pas un vrai PDF : vérifie l'extension ou réexporte-le au bon format",
+  "ceLivreEstComposeDImagesDe": "Ce livre est composé d'images de pages : il ne contient pas de texte recherchable. Les signets, la carte et les pages « à relire » restent disponibles pour retrouver tes endroits importants.",
+  "ceLotDImages": "ce lot d'images",
+  "ceLotDImagesEstTropGros": "Ce lot d'images est trop gros ({size}, maximum {maxSize}).",
+  "ceNavigateurNeSaitPasDecompresserCette": "ce navigateur ne sait pas décompresser cette sauvegarde",
+  "ceZipNeContientPasDeManifeste": "ce ZIP ne contient pas de manifeste : ce n'est pas une sauvegarde complète de Lecture page par page",
+  "cesDocumentsDeLaSauvegardeNeSont": "<p>📚 Ces documents de la sauvegarde ne sont pas encore dans ta bibliothèque (ou pas dans une édition compatible : format, pagination ou nombre de pages différents). Importe d'abord le document exact, puis réimporte la sauvegarde :</p><ul>",
+  "cetteImageSembleCorrompueOuSonExtension": "cette image semble corrompue ou son extension ne correspond pas à son contenu : vérifie le fichier ou réexporte-le",
+  "cettePageImageEstIllisible": "<p dir=\"auto\">Cette page image est illisible.</p>",
+  "cettePageNAPasPuS": "Cette page n'a pas pu s'afficher.",
+  "cetteSauvegardeContientTropDeDocumentsPour": "Cette sauvegarde contient trop de documents pour être importée.",
+  "cetteSauvegardeVientDUneVersionPlus": "cette sauvegarde vient d'une version plus récente de l'application. Mets l'application à jour puis réessaie",
+  "chargementPage": "Chargement de la page…",
+  "cheminDangereuxDansLaSauvegarde": "chemin dangereux dans la sauvegarde",
+  "cheminInattenduDansLaSauvegarde": "chemin inattendu dans la sauvegarde : {path}",
+  "codeSource": "Code source (open source, MIT)",
+  "commentCaMarche": "Comment ça marche",
+  "confidentialite": "Confidentialité",
+  "consultation": "Consultation",
+  "contientDesDonneesBinairesCeNEst": "« {name} » contient des données binaires : ce n'est pas du texte lisible.",
+  "contientDesMacrosEnregistreUneCopieDocx": "« {fileName} » contient des macros : enregistre une copie .docx sans macros, ou un PDF.",
+  "contientTropDElementsPourEtreConverti": "« {fileName} » contient trop d'éléments ({count}) pour être converti en toute sécurité.",
+  "contientTropDeTexteAConvertirMillions": "« {fileName} » contient trop de texte à convertir ({chars} millions de caractères, maximum 12). Convertis-le en PDF pour l'ajouter.",
+  "continuerLecture": "Continuer à lire",
+  "copieCeLien": "Copie ce lien : {url}",
+  "copieTemporaireDuNavigateurEnvironAncienneCopie": "Copie temporaire du navigateur : environ {size} (ancienne copie des documents, elle disparaîtra d'elle-même).",
+  "creationAnnuleeAucunFichierDeSauvegardeCree": "Création annulée : aucun fichier de sauvegarde créé.",
+  "creeeLe": ", créée le {date}",
+  "creerSauvegardeComplete": "Créer la sauvegarde complète",
+  "dAccord": "D'accord",
+  "deLaPage": "De la page ",
+  "dejaDansTaBibliothequeProgressionActuelleGardee": "<p>📚 Déjà dans ta bibliothèque, progression actuelle gardée :</p><ul>",
+  "dejaPresentMaisEditionIncompatibleFormatPaginati": "Déjà présent mais édition incompatible (format, pagination ou pages différents) : il ne sera pas touché",
+  "dejaPresentsNonReimportes": {
+    "one": "déjà présent, non réimporté : {titles}",
+    "other": "déjà présents, non réimportés : {titles}"
+  },
+  "deleteHint": "Le document, sa progression et ses signets seront effacés de cet appareil.",
+  "demarquer": "↩ Démarquer",
+  "demarquerPlage": "Démarquer la plage",
+  "dernierePageBravo": "Dernière page du livre. Bravo ! ",
+  "dernierePageDuLivreBravo": "Dernière page du livre. Bravo ! 🎉",
+  "derniereSauvegardeComplete": "✓ Dernière sauvegarde complète : {date}.",
+  "derniereSauvegardeDeLaProgression": "✓ Dernière sauvegarde de la progression : {date}.",
+  "derniereSauvegardeElleDateDePlusD": "⚠️ Dernière sauvegarde : {date} — elle date de plus d'un mois. Pense à en exporter une nouvelle.",
+  "derniereSauvegardeTaProgressionABienAvance": "💾 Dernière sauvegarde : {date}. Ta progression a bien avancé depuis ({progress} pages marquées ou signets de plus) : pense à exporter une nouvelle sauvegarde.",
+  "docMetaARelire": " · {count} à relire",
+  "docMetaPagesLues": {
+    "one": "{count} page lue sur {total} · {percent}&nbsp;%",
+    "other": "{count} pages lues sur {total} · {percent}&nbsp;%"
+  },
+  "docMetaPagesRestantes": {
+    "one": "{count} page restante",
+    "other": "{count} pages restantes"
+  },
+  "document": "Document",
+  "documentEtPagesFerme": "« {title} » ({pluralText})",
+  "documentEtPagesPoids": "« {title} » ({pluralText} · environ {size})",
+  "documentIllisibleDansLaSauvegarde": "document illisible dans la sauvegarde",
+  "documentIntrouvable": "Document introuvable",
+  "documentIntrouvablePoint": "Document introuvable.",
+  "documentRecommenceToutesLesPagesSontA": "Document recommencé : toutes les pages sont à lire. Bonne relecture !",
+  "documentRenomme": "Document renommé.",
+  "documentSupprime": "Document supprimé.",
+  "documentsAjoutesBibliotheque": {
+    "one": "{count} document ajouté à ta bibliothèque",
+    "other": "{count} documents ajoutés à ta bibliothèque"
+  },
+  "documentsChoisisPoids": {
+    "one": "{count} document choisi · Poids de la sauvegarde : environ {size}",
+    "other": "{count} documents choisis · Poids de la sauvegarde : environ {size}"
+  },
+  "documentsEnviron": "Documents : environ {size}",
+  "documentsNonRestaures": " Documents non restaurés :</p><ul>",
+  "documentsRefusesSauvegardeCorrompueOuModifieeRie": "<p>⚠️ Documents refusés (sauvegarde corrompue ou modifiée), rien n'a été écrit pour eux :</p><ul>",
+  "documentsRestauresAvecLeurProgression": "<p>✅ Documents restaurés avec leur progression :</p><ul>",
+  "donneesTronqueesPour": "données tronquées pour {name}",
+  "donnerRetour": "Donner un retour",
+  "donneraitPagesDeLectureMaximumConvertisLe": "« {fileName} » donnerait {count} pages de lecture (maximum {MAX_DERIVED_PAGES}). Convertis-le en PDF pour l'ajouter.",
+  "ecrisUnMotOuUneExpressionPar": "Écris un mot ou une expression, par exemple « dosage ».",
+  "ecrisUnNumeroDePageValide": "Écris un numéro de page valide.",
+  "effacer": "Effacer",
+  "empreinteDEnsembleIncoherentePour": "empreinte d'ensemble incohérente pour « {title} »",
+  "empreinteDuDocumentIncoherentePour": "empreinte du document incohérente pour « {title} »",
+  "empreinteIncoherentePourUnFichierDeSauvegarde": "empreinte incohérente pour un fichier de « {title} » (sauvegarde corrompue ou modifiée)",
+  "enTeteLocalIncoherentPour": "en-tête local incohérent pour {name}",
+  "enregistrer": "Enregistrer",
+  "enregistrerSignet": "📌 Enregistrer le signet",
+  "entreesSommaire": {
+    "one": "{count} entrée dans le sommaire du document.",
+    "other": "{count} entrées dans le sommaire du document."
+  },
+  "espaceUtiliseCalcul": "Espace utilisé sur cet appareil : calcul…",
+  "espaceUtiliseSurCetAppareilEnviron": "Espace utilisé sur cet appareil : environ {size}",
+  "espaceUtiliseSurCetAppareilEnvironPour": "Espace utilisé sur cet appareil : environ {size} pour tes documents",
+  "estChiffreOuProtegeParUnMot": "« {fileName} » est chiffré ou protégé par un mot de passe : enlève la protection puis réessaie.",
+  "estIllisibleSurCetAppareilSauvegardeAnnulee": "« {title} » est illisible sur cet appareil : sauvegarde annulée.",
+  "estProtegeParUnMotDePasse": "« {fileName} » est protégé par un mot de passe : enlève la protection puis réessaie.",
+  "estTropComplexePourEtreConvertiEn": "« {fileName} » est trop complexe pour être converti en toute sécurité. Convertis-le en PDF pour l'ajouter.",
+  "estTropGrandeEnPixelsPourEtre": "« {name} » est trop grande en pixels ({width}×{height}) pour être lue confortablement.",
+  "estTropGrosMaximum": "« {name} » est trop gros ({size}, maximum {maxSize}).",
+  "estTropGrosPourUnDocumentWord": "« {name} » est trop gros pour un document Word ({size}, maximum {maxSize}). Convertis-le en PDF pour l'ajouter.",
+  "estTropGrosPourUnFichierTexte": "« {name} » est trop gros pour un fichier texte ({size}, maximum {maxSize}).",
+  "estTropGrosPourUneSauvegardeComplete": "« {name} » est trop gros pour une sauvegarde complète.",
+  "estTropGrosseMaximumParImage": "« {name} » est trop grosse ({size}, maximum {maxSize} par image).",
+  "estTropVolumineuxUneFoisDecompressePour": "« {fileName} » est trop volumineux une fois décompressé pour être converti en toute sécurité.",
+  "estUnDocxIllisibleVerifieQuIl": "« {fileName} » est un .docx illisible : vérifie qu'il s'ouvre dans Word, puis réexporte-le.",
+  "estVideOctet": "« {name} » est vide (0 octet).",
+  "etLeLivreEstTermineBravo": "Et le livre est terminé. Bravo !",
+  "exporterProgression": "⬇ Exporter la progression",
+  "exporterSauvegardeComplete": "⬇ Exporter une sauvegarde complète (avec les documents)",
+  "fermer": "Fermer",
+  "fermerSansCreer": "Fermer sans créer",
+  "fermerSansRestaurer": "Fermer sans restaurer",
+  "fermerSurlignage": "Fermer le surlignage de recherche",
+  "fichierCorrompuDansLaSauvegarde": "fichier corrompu dans la sauvegarde : {name}",
+  "fichierEnDoubleDansLaSauvegarde": "fichier en double dans la sauvegarde",
+  "fichierTropGrosSauvegarde": "Ce fichier est trop gros pour être une sauvegarde (maximum 10 Mo).",
+  "fichierTropPetitPourEtreUneSauvegarde": "fichier trop petit pour être une sauvegarde complète",
+  "fichierVide": "« {name} » est vide (0 octet)",
+  "fichiersIncoherentsPour": "fichiers incohérents pour « {title} »",
+  "formatDocument": "Document",
+  "formatDocx": "Word",
+  "formatImages": "Images",
+  "formatMd": "Markdown",
+  "formatNonPrisEnChargeAcceptesPdf": "format non pris en charge (acceptés : PDF, images de pages, texte .txt, Markdown .md, Word .docx)",
+  "formatPdf": "PDF",
+  "formatTxt": "Texte",
+  "garderProgressionActuelle": "Garder ma progression actuelle",
+  "gotoSurTotal": "sur {total}",
+  "ilNeResteAucunePageARelire": "Il ne reste aucune page « à relire ». ",
+  "imageExterneNonChargee": "🖼 {alt} (image externe non chargée)",
+  "imageExterneNonChargeeSansAlt": "🖼 (image externe non chargée)",
+  "imagesIncoherentesPour": "images incohérentes pour « {title} »",
+  "imagesRegroupeesEnUnSeulLivreDans": "{numPages} images regroupées en un seul livre, dans l'ordre naturel des noms",
+  "imagesUnSeulLivre": "{count} images (un seul livre)",
+  "importDeLaSauvegarde": "Import de la sauvegarde",
+  "importerSauvegarde": "Importer une sauvegarde",
+  "importerSauvegardeBouton": "⬆ Importer une sauvegarde",
+  "impossibleDAjouter": "impossible d'ajouter « {label} »",
+  "impossibleDAjouterReessaieOuVerifieQue": "Impossible d'ajouter « {fileName} ». Réessaie, ou vérifie que le fichier s'ouvre dans un autre lecteur PDF.",
+  "impossibleDEnregistrerLaPlageLeStockage": "Impossible d'enregistrer la plage : le stockage de l'appareil est peut-être plein. Ta progression précédente est intacte.",
+  "impossibleDEnregistrerLeSignetLeStockage": "Impossible d'enregistrer le signet : le stockage de l'appareil est peut-être plein. Rien n'a changé.",
+  "impossibleDEnregistrerLeStockageDeL": "Impossible d'enregistrer : le stockage de l'appareil est peut-être plein. Ta progression précédente est intacte.",
+  "impossibleDOuvrirReessaieSiLeProbleme": "Impossible d'ouvrir « {title} ». Réessaie ; si le problème persiste, supprime le document (progression et signets seront perdus) puis réimporte-le.",
+  "impossibleDePreparerLaSauvegardeCompleteReessaie": "Impossible de préparer la sauvegarde complète. Réessaie.",
+  "impossibleDeRecommencerLeStockageDeL": "Impossible de recommencer : le stockage de l'appareil est peut-être plein. Ta progression est intacte.",
+  "impossibleDeSupprimerLeSignetRienN": "Impossible de supprimer le signet. Rien n'a changé.",
+  "inclureDansSauvegarde": "Inclure {title} dans la sauvegarde complète",
+  "installHelpAndroidAutre": "Pour installer l'application, ouvre cette adresse dans <strong>Chrome</strong>, puis menu <strong>⋮ → Installer l'application</strong>. Ensuite, elle fonctionne même sans connexion.",
+  "installHelpDefault": "Dans Chrome Android, touche le menu <strong>⋮</strong> puis <strong>« Installer l'application »</strong> ou <strong>« Ajouter à l'écran d'accueil »</strong>. Ensuite, l'application fonctionne même sans connexion.",
+  "installHelpDesktop": "Dans Chrome ou Edge, clique sur l'icône <strong>« Installer »</strong> dans la barre d'adresse, ou menu <strong>⋮ → Installer Lecture page par page</strong>. Sur ton téléphone, ouvre cette même adresse dans Chrome (Android) ou Safari (iPhone).",
+  "installHelpIos": "Dans Safari, touche le bouton <strong>Partager</strong> puis <strong>« Sur l'écran d'accueil »</strong>. Ensuite, l'application fonctionne même sans connexion.",
+  "installerApplication": "Installer l'application",
+  "keyboardHint": "Clavier : ← → pour changer de page, Entrée pour marquer comme lue, F pour le plein écran, Ctrl+F pour rechercher.",
+  "lArabeDeCeDocumentNEst": "L'arabe de ce document n'est pas du texte que l'application peut lire : il semble composé de glyphes spéciaux sans correspondance Unicode, donc non recherchables. Les signets et les pages « à relire » restent disponibles.",
+  "lExportAEchoueReessaie": "L'export a échoué. Réessaie.",
+  "lImportDeLaSauvegardeAEchoue": "L'import de la sauvegarde a échoué. Réessaie, ou vérifie le fichier.",
+  "laBaseLocaleEstBloqueeParUn": "La base locale est bloquée par un autre onglet : ferme les autres onglets de l'application puis réessaie.",
+  "laCreationDeLaSauvegardeCompleteA": "La création de la sauvegarde complète a échoué. Réessaie.",
+  "laRechercheCouvreToutLeDocumentSans": "La recherche couvre tout le document, sans tenir compte des accents ni de la casse.",
+  "laRestaurationAEchouePourCesDocuments": "<p>⚠️ La restauration a échoué pour ces documents (stockage peut-être plein) — leur progression actuelle est restée intacte. Libère de l'espace puis réimporte la sauvegarde :</p><ul>",
+  "laRestaurationAEchoueTaBibliothequeEst": "La restauration a échoué. Ta bibliothèque est intacte.",
+  "laSauvegardeNeContenaitAucunDocumentExploitable": "<p>La sauvegarde ne contenait aucun document exploitable.</p>",
+  "laSuppressionAEchoueLeDocumentEst": "La suppression a échoué : le document est toujours là.",
+  "leRenommageAEchoueRienNA": "Le renommage a échoué : rien n'a changé.",
+  "lectureDuSommaireDuDocument": "Lecture du sommaire du document…",
+  "lectureDuTexteEnCours": "Lecture du texte en cours…",
+  "lectureDuTexteEnCoursLesResultats": "Lecture du texte en cours… les résultats arrivent dès qu'elle se termine.",
+  "lecturePageParPage": "Lecture page par page",
+  "lectureRetour": "‹ Lecture",
+  "lectureTexteRecherche": "Lecture du texte pour la recherche",
+  "legendALire": " À lire (",
+  "legendARelire": " À relire (",
+  "legendLues": " Lues (",
+  "lesAnciensFormatsOfficeBinairesNeSont": "les anciens formats Office binaires ne sont pas pris en charge : convertis le fichier en PDF",
+  "lienCopiePartageLeAQuiTu": "Lien copié : partage-le à qui tu veux !",
+  "livreTermineToast": "Livre terminé 🎉 Toutes les pages sont lues. Marque une page « Marquer à relire » si tu veux la revoir.",
+  "livreTermineToutesLesPagesSontLues": "Livre terminé 🎉 Toutes les pages sont lues. Bravo !",
+  "lue": "✓ Lue",
+  "manifesteDeLaSauvegarde": "manifeste de la sauvegarde",
+  "manifesteDeSauvegardeIllisible": "manifeste de sauvegarde illisible",
+  "manifesteDeSauvegardeIncoherent": "manifeste de sauvegarde incohérent",
+  "manifesteDeSauvegardeTropGros": "manifeste de sauvegarde trop gros",
+  "marquerARelire": "🔖 Marquer à relire",
+  "marquerCommeLue": "✓ Marquer comme lue",
+  "marquerCommeLues": "✓ Marquer comme lues",
+  "marquerPlage": "Marquer une plage…",
+  "marquerPlageTitre": "Marquer une plage de pages",
+  "masquerAideInstallation": "Masquer l'aide d'installation",
+  "metaDescription": "Lis tes gros livres page par page — PDF, Word, texte, Markdown, pages photographiées — marque chaque page comme lue, pose des signets nommés et recherche dans le document. Gratuit, sans compte, hors ligne : tout reste sur ton appareil.",
+  "methodeDeCompressionZipNonPriseEn": "méthode de compression ZIP non prise en charge",
+  "miseEnFormeWordSimplifieePourLa": "mise en forme Word simplifiée pour la lecture (contenu fidèle, pas un fac-similé)",
+  "modifierLeSignet": "📌 Modifier le signet",
+  "modifierLeSignetTitre": "Modifier le signet",
+  "moduleLectureIndisponible": "Le module de lecture n'a pas pu se charger. Vérifie ta connexion (nécessaire à la première utilisation), puis réessaie.",
+  "moduleMarkdownIndisponible": "Le module Markdown n'a pas pu se charger. Vérifie ta connexion (nécessaire à la première utilisation), puis réessaie.",
+  "moduleWordIndisponible": "Le module Word n'a pas pu se charger. Vérifie ta connexion (nécessaire à la première utilisation), puis réessaie.",
+  "nAPasPuEtreDecodeeComme": "« {name} » n'a pas pu être décodée comme image.",
+  "nEstPasDuTexte": "« {title} » n'est pas du texte",
+  "nEstPasUnDocumentWordDocx": "« {fileName} » n'est pas un document Word .docx valide.",
+  "nEstPasUnPdfLisibleFichier": "« {fileName} » n'est pas un PDF lisible (fichier corrompu ou incomplet).",
+  "nEstPasUnVraiDocumentWord": "« {title} » n'est pas un vrai document Word",
+  "nEstPasUnVraiPdf": "« {title} » n'est pas un vrai PDF",
+  "neContientAucunTexteALire": "« {name} » ne contient aucun texte à lire.",
+  "nomDuSignet": "Nom du signet",
+  "nouveauDansTaBibliotheque": "Nouveau dans ta bibliothèque",
+  "nouveauTitre": "Nouveau titre",
+  "nouvelleVersionDisponible": "✨ Nouvelle version disponible",
+  "occurrencesMeta": {
+    "one": "{count} occurrence",
+    "other": "{count} occurrences"
+  },
+  "ogDescription": "Ajoute un gros document (PDF, Word, texte, Markdown, images de pages), lis une page à la fois, marque-la comme lue et reprends toujours au bon endroit. Gratuit, sans compte, hors ligne.",
+  "ogLocale": "fr_FR",
+  "onboardingPrivacy": "🔒 <strong>Aucun compte, aucun serveur.</strong> Tes documents, ta progression et tes signets restent sur cet appareil, et tout fonctionne <strong>hors ligne</strong>, dans le train, le bus ou l'avion.",
+  "onboardingStep1": "<strong>Ajoute ton document</strong> — PDF, Word, texte, Markdown ou pages photographiées : un Tafsir, un manuel, un roman de 800 pages…",
+  "onboardingStep2": "<strong>Lis une page à la fois</strong>, puis utilise « Marquer comme lue ». Petites sessions de 1, 3 ou 5 pages quand tu as un moment.",
+  "onboardingStep3": "<strong>Reprends toujours au bon endroit</strong> : l'application te ramène à la première page non lue, et la carte du livre montre ton avancée.",
+  "onboardingStep4": "<strong>Consulte tes documents de référence</strong> : signets nommés avec recherche par mot-clé, recherche dans le texte, pages « à relire » à enchaîner en révision, zoom aux deux doigts sur la page et bouton Sommaire toujours visible, pour retrouver un protocole ou un manuel en quelques secondes.",
+  "onboardingTitle": "Un gros livre ne doit pas faire peur 📖",
+  "ouvertureDuDocument": "Ouverture du document…",
+  "page": "Page {page}",
+  "pageARelire": "page {page} · à relire",
+  "pageDejaARelire": "Page {page} déjà « à relire ».",
+  "pageDemarquee": "Page {page} démarquée.",
+  "pageDemarqueeArret": "Page {page} démarquée. Session et révision arrêtées (plage modifiée).",
+  "pageDuDocument": "Page du document",
+  "pageEtatAria": "Page {page}, {pageStatusLabel}",
+  "pageIllisible": "<p dir=\"auto\">Page illisible.</p>",
+  "pageImageManquantePour": "page image manquante pour « {title} »",
+  "pageLabel": "Page",
+  "pageMarqueeLue": "Page {page} marquée comme lue.",
+  "pageMarqueeLueArret": "Page {page} marquée comme lue. Session et révision arrêtées (plage modifiée).",
+  "pageMeta": "page {page}",
+  "pageMiseARelire": "Page {page} mise « à relire ».",
+  "pageNumero": "Page {start}",
+  "pagePhotographiee": "Page photographiée",
+  "pagePrecedente": "Page précédente",
+  "pageSuivante": "Page suivante",
+  "pageSur": "« {title} » — page {currentPage} sur {numPages}.",
+  "pageSurDe": "Page {currentPage} sur {numPages} de {title}, {pageStatusLabel}",
+  "pageSurTitre": "Page {currentPage} sur {numPages} — {title}",
+  "pageSurTitreSignet": "Page {page} sur {numPages} — {title}",
+  "pageSurlignageIndisponibleSurCettePage": " » — page {page} (surlignage indisponible sur cette page)",
+  "pageTitle": "Lecture page par page — un gros livre, une page à la fois",
+  "pageZoneDefilante": "Page du document, zone défilante",
+  "pages": "Pages {start} – {end}",
+  "pagesARelire": "🔖 Pages à relire",
+  "pagesARelireBouton": "🔖 Pages à relire ",
+  "pagesARelireCount": {
+    "one": "{count} page à relire.",
+    "other": "{count} pages à relire."
+  },
+  "pagesDeLectureIllisiblesPour": "pages de lecture illisibles pour « {title} »",
+  "pagesDeLectureIncoherentesPour": "pages de lecture incohérentes pour « {title} »",
+  "pagesDeLectureTropGrossesPour": "pages de lecture trop grosses pour « {title} »",
+  "pagesDemarquees": "Pages {start} à {end} démarquées.",
+  "pagesDemarqueesArret": "Pages {start} à {end} démarquées. Session et révision arrêtées (plage modifiée).",
+  "pagesDeriveesAbsentesOuIncompletes": "pages dérivées absentes ou incomplètes",
+  "pagesMarqueesLues": "Pages {start} à {end} marquées comme lues.",
+  "pagesMarqueesLuesArret": "Pages {start} à {end} marquées comme lues. Session et révision arrêtées (plage modifiée).",
+  "pagesPhotographiees": "Pages photographiées",
+  "partager": "↗ Partager",
+  "pasAssezDePlace": "Pas assez de place sur l'appareil pour {label} ({size}). Libère de l'espace puis réessaie.",
+  "pasAssezDePlaceDetail": "pas assez de place sur l'appareil pour « {label} »",
+  "pasAssezDePlaceSurCetAppareil": "pas assez de place sur cet appareil pour restaurer ces documents (environ {size} nécessaires). Libère de l'espace puis réimporte la sauvegarde : rien n'a été commencé.",
+  "pasAssezDePlaceSurLAppareil": "Pas assez de place sur l'appareil pour « {fileName} ». Libère de l'espace ou supprime un livre, puis réessaie.",
+  "pasDeSommaireIntegre": "Ce document ne contient pas de sommaire intégré.",
+  "pasUneSauvegardeLecture": "Ce fichier n'est pas une sauvegarde de Lecture page par page.",
+  "pasUneSauvegardeProgression": "Ce fichier n'est pas une sauvegarde de progression.",
+  "petiteSession": "Petite session",
+  "petiteSessionArretee": " Petite session arrêtée.",
+  "petiteSessionLecture": "Petite session de lecture",
+  "petiteSessionPages": {
+    "one": "Petite session de {count} page. Bonne lecture !",
+    "other": "Petite session de {count} pages. Bonne lecture !"
+  },
+  "pleinEcran": "⛶ Plein écran",
+  "pluralDocument": {
+    "one": "{count} document",
+    "other": "{count} documents"
+  },
+  "pluralOctet": {
+    "one": "{count} octet",
+    "other": "{count} octets"
+  },
+  "pluralPage": {
+    "one": "{count} page",
+    "other": "{count} pages"
+  },
+  "pluralRefus": {
+    "one": "{count} refus",
+    "other": "{count} refus"
+  },
+  "pluralSignet": {
+    "one": "{count} signet",
+    "other": "{count} signets"
+  },
+  "plusTard": "Plus tard",
+  "poidsDuDocument": "Poids du document : environ {size}",
+  "premieresEntreesAffichees": " 500 premières entrées affichées.",
+  "premieresPagesAffichees": " 200 premières pages affichées.",
+  "preparationDeLaSauvegarde": "Préparation de la sauvegarde : {title}…",
+  "preparationDeLaSauvegardeComplete": "Préparation de la sauvegarde complète…",
+  "preparationSauvegardeComplete": "Préparation de la sauvegarde complète",
+  "preparationSauvegardeProgres": "Préparation de la sauvegarde : {entryLabel}… {ratio} %",
+  "progressionDe": "Progression de {title} : {percent} %",
+  "progressionIncoherente": "progression incohérente",
+  "progressionIncoherentePour": "progression incohérente pour « {title} »",
+  "progressionPour": "Progression pour {title}",
+  "progressionRemplaceeParCelleDeLaSauvegarde": "<p>✅ Progression remplacée par celle de la sauvegarde pour :</p><ul>",
+  "progressionRestaureePour": "<p>✅ Progression restaurée pour :</p><ul>",
+  "quitterPleinEcran": "✕ Quitter",
+  "quitterRevision": "Quitter la révision",
+  "rangeHint": "Utile pour restaurer une progression déjà faite ailleurs, par exemple les pages 1 à 18. Démarquer retire aussi les marques « à relire » de la plage.",
+  "recharger": "Recharger",
+  "rechercheInterrompueRelanceLaQuandTuVeux": "Recherche interrompue. Relance-la quand tu veux la refaire en entier.",
+  "rechercher": "Rechercher",
+  "rechercherBouton": "🔍 Rechercher",
+  "rechercherDansDocument": "Rechercher dans ce document",
+  "rechercherSignets": "Rechercher dans les signets",
+  "recommencer": "Recommencer",
+  "recommencerDocumentTitre": "Recommencer ce document ?",
+  "reduire": "Réduire",
+  "refusDetail": "{pluralText} : {failures}",
+  "relireCesPages": "🔖 Relire ces pages",
+  "relireCettePage": "🔖 Relire cette page",
+  "relireDepuisLeDebut": "↺ Relire depuis le début",
+  "remplacerParSauvegarde": "Remplacer par celle de la sauvegarde",
+  "renommer": "Renommer",
+  "renommerDocument": "Renommer {title}",
+  "renommerDocumentTitre": "Renommer le document",
+  "repertoireZipIncoherentFichierCorrompu": "répertoire ZIP incohérent (fichier corrompu)",
+  "repertoireZipIntrouvableFichierCorrompuOuIncompl": "répertoire ZIP introuvable (fichier corrompu ou incomplet)",
+  "reprendre": "Reprendre",
+  "reprendrePage": "Reprendre · page {page}",
+  "reprendrePageResume": "▶ Reprendre · page {page}",
+  "restartHint": "Toutes les pages seront démarquées (lues et à relire) et tu reprendras à la page 1. Tes signets sont conservés.",
+  "restauration": "Restauration : {title}…",
+  "restaurationAnnulee": "<p>⏹ Restauration annulée.",
+  "restaurationDeLaSauvegardeComplete": "Restauration de la sauvegarde complète",
+  "restaurationEchoueeStockagePeutEtrePleinCes": "<p>⚠️ Restauration échouée (stockage peut-être plein), ces documents sont inchangés. Libère de l'espace puis réessaie :</p><ul>",
+  "restaurationSauvegardeComplete": "Restauration de la sauvegarde complète",
+  "restaurerDocument": "Restaurer {title}",
+  "restaurerDocumentsChoisis": "Restaurer les documents choisis",
+  "restaurerSauvegardeComplete": "Restaurer une sauvegarde complète",
+  "restoreAmbiguousLine": "<li><strong>{title}</strong> ({count} pages)</li>",
+  "restoreDejaBibliotheque": {
+    "one": "Déjà dans ta bibliothèque : {count} page lue ici, {bookmarksText}",
+    "other": "Déjà dans ta bibliothèque : {count} pages lues ici, {bookmarksText}"
+  },
+  "restoreDocLine": {
+    "one": "<li><strong>{title}</strong> — {count} page marquée, {bookmarksText}</li>",
+    "other": "<li><strong>{title}</strong> — {count} pages marquées, {bookmarksText}</li>"
+  },
+  "restoreIntroSuite": ". Coche les documents à restaurer. Pour un document déjà dans ta bibliothèque, ta progression actuelle est gardée par défaut : rien n'est écrasé sans ton choix.",
+  "restoreProgressLine": {
+    "one": "<li><strong>{title}</strong> — {count} page marquée",
+    "other": "<li><strong>{title}</strong> — {count} pages marquées"
+  },
+  "restoreProgressSignets": {
+    "one": ", {count} signet",
+    "other": ", {count} signets"
+  },
+  "retourBibliotheque": "Retour à la bibliothèque",
+  "retrouverDocument": "Retrouver dans le document",
+  "revision": " · Révision {index}/{total}",
+  "revisionArretee": " Révision arrêtée.",
+  "revisionArreteeToutesLesPagesSontLues": "Révision arrêtée. Toutes les pages sont lues. Bravo !",
+  "revisionArreteeTuReprendsTaLectureNormale": "Révision arrêtée. Tu reprends ta lecture normale à la page {page}.",
+  "revisionPageSurPageDuDocument": "🔖 Révision : page {index} sur {total} (page {page} du document)",
+  "revisionPagesARelire": {
+    "one": "Révision : {count} page à relire, les unes après les autres. Marque chaque page comme lue pour passer à la suivante.",
+    "other": "Révision : {count} pages à relire, les unes après les autres. Marque chaque page comme lue pour passer à la suivante."
+  },
+  "revisionPagesRelues": {
+    "one": "{count} page relue sur {total}. ",
+    "other": "{count} pages relues sur {total}. "
+  },
+  "revisionResteARelire": {
+    "one": "Il reste {count} page « à relire » dans ce document. ",
+    "other": "Il reste {count} pages « à relire » dans ce document. "
+  },
+  "revisionTerminee": "Révision terminée 🎉",
+  "sauvegarde": "Sauvegarde",
+  "sauvegardeAncienneSansEmpreinteEtPlusieursLivres": "<p>❓ Sauvegarde ancienne sans empreinte, et plusieurs livres portent le même titre et le même nombre de pages : impossible de savoir lequel restaurer sans risquer de se tromper. Renomme temporairement les autres exemplaires, puis réimporte la sauvegarde :</p><ul>",
+  "sauvegardeComplete": "Sauvegarde complète",
+  "sauvegardeCompleteDe": "Sauvegarde complète de {pluralText}",
+  "sauvegardeCompleteExporteeGardeLaEnLieu": "Sauvegarde complète exportée ({size}). Garde-la en lieu sûr !",
+  "sauvegardeCompleteInvalide": "Sauvegarde complète invalide : {message}.",
+  "sauvegardeCompletePartielleExporteeGardeLaEn": "Sauvegarde complète partielle exportée ({size}). Garde-la en lieu sûr !",
+  "sauvegardeCompleteSansDocumentExploitable": "sauvegarde complète sans document exploitable",
+  "sauvegardeExporteeAttentionSansEmpreinteLaRestau": "Sauvegarde exportée. Attention : {pluralText} sans empreinte, la restauration se fera par titre.",
+  "sauvegardeExporteeGardeLaPrecieusement": "Sauvegarde exportée. Garde-la précieusement !",
+  "sauvegardeJsonIllisible": "Ce fichier n'est pas une sauvegarde valide (JSON illisible).",
+  "sauvegardeProtegeeParMotDePasseNon": "sauvegarde protégée par mot de passe non prise en charge",
+  "sauvegardeTropGrosseUneFoisDecompresseeMaximum": "sauvegarde trop grosse une fois décompressée (maximum 1 Go)",
+  "sauvegardeVersionPlusRecente": "Cette sauvegarde vient d'une version plus récente de l'application. Mets l'application à jour puis réessaie.",
+  "sauvegardeZip64TropGrosseNonPriseEn": "sauvegarde ZIP64 trop grosse non prise en charge",
+  "searchAriaOccurrences": {
+    "one": "{baseLabel}, recherche « {query} », {count} occurrence surlignée",
+    "other": "{baseLabel}, recherche « {query} », {count} occurrences surlignées"
+  },
+  "searchBannerBefore": "🔍 « ",
+  "searchBannerOccurrences": {
+    "one": " » — {count} occurrence sur cette page",
+    "other": " » — {count} occurrences sur cette page"
+  },
+  "searchFailedPages": {
+    "one": " Attention : {count} page illisible n'a pas pu être cherchée.",
+    "other": " Attention : {count} pages illisible n'a pas pu être cherchée."
+  },
+  "searchHint": "Recherche 100 % locale, insensible aux accents et à la casse. Pour un PDF, le texte extrait reste en mémoire ; pour les autres formats, les pages converties restent stockées sur cet appareil. Rien n'est envoyé.",
+  "searchInterrupted": {
+    "one": "Recherche interrompue après {count} page sur {total} : résultats partiels pour « {query} ». Relance la recherche pour la refaire en entier.",
+    "other": "Recherche interrompue après {count} pages sur {total} : résultats partiels pour « {query} ». Relance la recherche pour la refaire en entier."
+  },
+  "searchOccurrences": {
+    "one": "{count} occurrence",
+    "other": "{count} occurrences"
+  },
+  "searchOccurrencesSurPages": {
+    "one": " sur {count} page pour « {query} ».",
+    "other": " sur {count} pages pour « {query} »."
+  },
+  "searchPlaceholder": "Un mot ou une expression…",
+  "searchProgressPages": {
+    "one": "Lecture du texte pour la recherche : {count} page sur {total}…",
+    "other": "Lecture du texte pour la recherche : {count} pages sur {total}…"
+  },
+  "session": "Session : {done}/{target}",
+  "sessionArreteeTaProgressionEstGardee": "Session arrêtée. Ta progression est gardée.",
+  "sessionChip1": "1 page",
+  "sessionChip3": "3 pages",
+  "sessionChip5": "5 pages",
+  "sessionDePages": {
+    "one": "session de {count} page. Bonne lecture !",
+    "other": "session de {count} pages. Bonne lecture !"
+  },
+  "sessionPagesLues": {
+    "one": "{count} page lue. ",
+    "other": "{count} pages lues. "
+  },
+  "sessionPagesLuesTermine": {
+    "one": "{count} page lue, et le livre est terminé. Bravo !",
+    "other": "{count} pages lues, et le livre est terminé. Bravo !"
+  },
+  "sessionRelecturePages": {
+    "one": "Session de relecture : {count} page « à relire ». Bonne relecture !",
+    "other": "Session de relecture : {count} pages « à relire ». Bonne relecture !"
+  },
+  "sessionRestePages": {
+    "one": "Il ne reste que {count} page : ",
+    "other": "Il ne reste que {count} pages : "
+  },
+  "sessionTerminee": "Session terminée 🎉",
+  "signet": ", signet {bookmarkName}",
+  "signetDeLaPageSupprime": "Signet de la page {page} supprimé.",
+  "signetEnregistreALaPage": "📌 Signet « {name} » enregistré à la page {page}.",
+  "signetTitre": "Signet",
+  "signets": "📌 Signets",
+  "signetsBouton": "Signets ",
+  "signetsCarte": "📌 Signets (",
+  "signetsCorrespondent": {
+    "one": "{count} signet sur {total} correspond à « {query} ».",
+    "other": "{count} signets sur {total} correspondent à « {query} »."
+  },
+  "signetsDansDocument": {
+    "one": "{count} signet dans ce document.",
+    "other": "{count} signets dans ce document."
+  },
+  "sommaireBouton": "☰ Sommaire",
+  "sommaireDuDocument": "☰ Sommaire du document",
+  "storageNoteDefault": "Documents, progression et signets sont sauvegardés automatiquement sur cet appareil.",
+  "storageUsageNote": "Tout reste sur cet appareil. Le navigateur compte ce poids dans ses propres données, c'est pourquoi l'application n'apparaît pas séparément dans la liste Android.",
+  "supprimer": "Supprimer",
+  "supprimerCeSignet": "Supprimer ce signet",
+  "supprimerDocument": "Supprimer {title}",
+  "supprimerDocumentTitre": "Supprimer ce document ?",
+  "taBibliothequeEstVideRienASauvegarder": "Ta bibliothèque est vide : rien à sauvegarder pour l'instant.",
+  "taProgressionEstProtegeeParTaDerniere": "✓ Ta progression est protégée par ta dernière sauvegarde complète de tous tes documents.",
+  "tagline": "Un gros livre, une page à la fois.",
+  "tailleDecompresseeIncoherentePourZipBombPossible": "taille décompressée incohérente pour {name} (zip-bomb possible)",
+  "tailleIncoherentePour": "taille incohérente pour {name}",
+  "termineBadge": "✓ Terminé",
+  "tesDocumentsTaProgressionEtTesSignets": "Tes documents, ta progression et tes signets sont gardés durablement sur cet appareil.",
+  "texteDeLaPage": "Texte de la page",
+  "themeAffichage": "Thème d'affichage",
+  "themeClair": "☀ Clair",
+  "themeNameClair": " Clair",
+  "themeNameNuit": " Nuit",
+  "themeNameSepia": " Sépia",
+  "themeNuit": "🌙 Nuit",
+  "themeSepia": "📜 Sépia",
+  "titreVideLeDocumentNAPas": "Titre vide : le document n'a pas été renommé.",
+  "toutesLesPagesSontLues": "Toutes les pages sont lues",
+  "transactionIndexeddbAnnulee": "Transaction IndexedDB annulée",
+  "transactionIndexeddbEchouee": "Transaction IndexedDB échouée",
+  "tropDImagesEnUneFoisMaximum": "Trop d'images en une fois (maximum 1 000 images, une par page).",
+  "tropDeFichiersDansLaSauvegardeMaximum": "trop de fichiers dans la sauvegarde (maximum {ZIP_MAX_ENTRIES})",
+  "tuReprendrasALaPageReposeToi": "Tu reprendras à la page {page}. Repose-toi, le livre t'attend.",
+  "tuReprendrasTaLectureNormaleALa": "Tu reprendras ta lecture normale à la page {page}.",
+  "twitterDescription": "Un gros livre, une page à la fois. Marque, reprends, avance — hors ligne et sans compte.",
+  "unFichierDeLaSauvegardeEstTrop": "un fichier de la sauvegarde est trop gros",
+  "unGrosLivreUnePageALa": "Un gros livre, une page à la fois : PDF, Word, texte, Markdown ou pages photographiées — marque tes pages lues et reprends toujours au bon endroit. Gratuit, sans compte, hors ligne.",
+  "unProblemeEstSurvenuAuDemarrage": "Un problème est survenu au démarrage.",
+  "unProblemeEstSurvenuReessaieTaProgression": "Un problème est survenu. Réessaie ; ta progression est intacte.",
+  "uneImageDeEstCorrompueOuD": "une image de « {title} » est corrompue ou d'un autre format",
+  "unitGo": "Go",
+  "unitKo": "Ko",
+  "unitMo": "Mo",
+  "unitTo": "To",
+  "unsupportedCsv": "ce fichier CSV n'est pas pris en charge : convertis-le en texte .txt ou en PDF",
+  "unsupportedDoc": "cet ancien fichier Word .doc n'est pas pris en charge : convertis-le en .docx ou en PDF",
+  "unsupportedDocm": "ce document Word à macros n'est pas accepté : enregistre une copie .docx sans macros, ou un PDF",
+  "unsupportedEpub": "ce livre EPUB n'est pas encore pris en charge : le PDF reste le format recommandé pour un livre",
+  "unsupportedHeic": "cette photo HEIC n'est pas prise en charge : convertis-la en JPG",
+  "unsupportedHeif": "cette photo HEIF n'est pas prise en charge : convertis-la en JPG",
+  "unsupportedHtm": "ce fichier HTML n'est pas pris en charge : enregistre la page en PDF",
+  "unsupportedHtml": "ce fichier HTML n'est pas pris en charge : enregistre la page en PDF",
+  "unsupportedOdt": "ce document OpenDocument n'est pas encore pris en charge : exporte-le en PDF ou en .docx",
+  "unsupportedPpt": "cette ancienne présentation .ppt n'est pas prise en charge : convertis-la en PDF",
+  "unsupportedPptx": "cette présentation PowerPoint n'est pas prise en charge : exporte-la en PDF",
+  "unsupportedRtf": "ce fichier RTF n'est pas encore pris en charge : convertis-le en PDF ou en texte",
+  "unsupportedXls": "ce tableur Excel n'est pas pris en charge : exporte-le en PDF pour le lire page par page",
+  "unsupportedXlsm": "ce tableur Excel à macros n'est pas accepté : exporte-le en PDF",
+  "unsupportedXlsx": "ce tableur Excel n'est pas pris en charge : exporte-le en PDF pour le lire page par page",
+  "verificationDeLaSauvegarde": "Vérification de la sauvegarde : {title}…",
+  "voirCarte": "Voir la carte du livre",
+  "voirMesSignets": "📌 Voir mes signets",
+  "zoomInitial": "100&nbsp;%",
+  "zoomPercent": "{percent} %"
+};
+
+const LOCALES = {
+  fr: { tag: 'fr-FR', dict: FR },
+};
+let currentLocale = 'fr';
+let LOCALE_TAG = LOCALES[currentLocale].tag;
+
+function t(key, vars = {}) {
+  let entry = LOCALES[currentLocale].dict[key];
+  if (entry === undefined) entry = FR[key];
+  if (entry === undefined) return key;
+  if (typeof entry === 'object') {
+    const category = new Intl.PluralRules(LOCALE_TAG).select(vars.count ?? 0);
+    entry = entry[category] ?? entry.other ?? key;
+  }
+  return entry.replace(/\{(\w+)\}/g,
+    (match, name) => (name in vars ? String(vars[name]) : match));
+}
+
+function applyI18n(root = document) {
+  document.documentElement.lang = currentLocale;
+  root.querySelectorAll('[data-i18n]').forEach((el) => {
+    el.textContent = t(el.dataset.i18n);
+  });
+  root.querySelectorAll('[data-i18n-html]').forEach((el) => {
+    el.innerHTML = t(el.dataset.i18nHtml);
+  });
+  root.querySelectorAll('[data-i18n-aria]').forEach((el) => {
+    el.setAttribute('aria-label', t(el.dataset.i18nAria));
+  });
+  root.querySelectorAll('[data-i18n-placeholder]').forEach((el) => {
+    el.setAttribute('placeholder', t(el.dataset.i18nPlaceholder));
+  });
+  root.querySelectorAll('[data-i18n-title]').forEach((el) => {
+    el.setAttribute('title', t(el.dataset.i18nTitle));
+  });
+  root.querySelectorAll('[data-i18n-content]').forEach((el) => {
+    el.setAttribute('content', t(el.dataset.i18nContent));
+  });
+}
+
 
 /* ============================================================
    IndexedDB
@@ -70,7 +730,7 @@ function openDb() {
       };
       req.onerror = () => reject(req.error);
       req.onblocked = () => reject(new Error(
-        'La base locale est bloquée par un autre onglet : ferme les autres onglets de l\'application puis réessaie.'));
+        t('laBaseLocaleEstBloqueeParUn')));
     }).catch((err) => { dbPromise = null; throw err; });
   }
   return dbPromise;
@@ -142,7 +802,7 @@ function dbRenameDocument(docId, title) {
     const docReq = tx.objectStore('documents').get(docId);
     docReq.onsuccess = () => {
       try {
-        if (!docReq.result) throw new Error('Document introuvable');
+        if (!docReq.result) throw new Error(t('documentIntrouvable'));
         const metaStore = tx.objectStore('docMeta');
         const metaReq = metaStore.get(docId);
         metaReq.onsuccess = () => {
@@ -189,9 +849,9 @@ function idbTx(storeNames, mode, run) {
     const tx = db.transaction(storeNames, mode);
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.__lpppError || tx.error
-      || new Error('Transaction IndexedDB échouée'));
+      || new Error(t('transactionIndexeddbEchouee')));
     tx.onabort = () => reject(tx.__lpppError || tx.error
-      || new Error('Transaction IndexedDB annulée'));
+      || new Error(t('transactionIndexeddbAnnulee')));
     try {
       run(tx);
     } catch (err) {
@@ -287,7 +947,7 @@ async function dbResetProgress(docId) {
     const getReq = docsStore.get(docId);
     getReq.onsuccess = () => {
       try {
-        if (!getReq.result) throw new Error('Document introuvable');
+        if (!getReq.result) throw new Error(t('documentIntrouvable'));
         const metaStore = tx.objectStore('docMeta');
         const metaReq = metaStore.get(docId);
         metaReq.onsuccess = () => {
@@ -369,7 +1029,7 @@ const app = {
    4. sw.js       : CACHE_VERSION (incrémenter) + commentaire
    5. README.md   : section de la nouvelle version
    6. manifest.webmanifest : champ "version" s'il est présent */
-const APP_VERSION = 'v1.6.2';
+const APP_VERSION = 'v1.6.3';
 const MAX_PDF_BYTES = 300 * 1024 * 1024; // au-delà, le navigateur risque de refuser le stockage
 const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3];
 const ZOOM_MIN = ZOOM_STEPS[0];
@@ -412,7 +1072,12 @@ function toast(message, ms = 3200) {
 
 function formatMo(bytes) {
   const mo = bytes / 1048576;
-  return `${mo >= 10 ? Math.round(mo) : mo.toFixed(1).replace('.', ',').replace(',0', '')} Mo`;
+  const text = new Intl.NumberFormat(LOCALE_TAG, {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: mo >= 10 ? 0 : 1,
+    useGrouping: false,
+  }).format(mo);
+  return `${text} ${t('unitMo')}`;
 }
 
 // Ordre de grandeur lisible, décimale française : octets, Ko, Mo, Go.
@@ -420,19 +1085,24 @@ function formatMo(bytes) {
 function formatBytes(bytes) {
   const value = Math.max(0, Number(bytes) || 0);
   if (value < 1024) return plural(Math.round(value), 'octet');
-  const units = ['Ko', 'Mo', 'Go', 'To'];
+  const units = ['unitKo', 'unitMo', 'unitGo', 'unitTo'];
   let size = value / 1024;
   let unit = 0;
   while (size >= 1024 && unit < units.length - 1) {
     size /= 1024;
     unit += 1;
   }
-  const text = size >= 10
-    ? String(Math.round(size))
-    : size.toFixed(1).replace('.', ',').replace(',0', '');
-  return `${text} ${units[unit]}`;
+  const text = new Intl.NumberFormat(LOCALE_TAG, {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: size >= 10 ? 0 : 1,
+    useGrouping: false,
+  }).format(size);
+  return `${text} ${t(units[unit])}`;
 }
-const plural = (n, word) => `${n} ${word}${n > 1 ? 's' : ''}`;
+// « 1 page » / « 3 pages » : la forme vient du dictionnaire
+// (catégories Intl.PluralRules, prêtes pour l'anglais et l'arabe).
+const plural = (n, word) => t('plural' + word[0].toUpperCase() + word.slice(1),
+  { count: n });
 
 function escapeHtml(text) {
   return String(text).replace(/[&<>"']/g, (c) => ({
@@ -479,9 +1149,11 @@ function showView(name, { focus = true } = {}) {
    ============================================================ */
 
 const PAGINATION_VERSION = 1;
-const FORMAT_LABELS = {
-  pdf: 'PDF', images: 'Images', txt: 'Texte', md: 'Markdown', docx: 'Word',
+const FORMAT_KEYS = {
+  pdf: 'formatPdf', images: 'formatImages', txt: 'formatTxt',
+  md: 'formatMd', docx: 'formatDocx',
 };
+const formatLabel = (format) => t(FORMAT_KEYS[format] || 'formatDocument');
 const docFormat = (doc) => (doc && doc.format) || 'pdf';
 const MAX_TEXT_BYTES = 20 * 1024 * 1024;
 const MAX_DOCX_BYTES = 50 * 1024 * 1024;
@@ -494,7 +1166,7 @@ const newDocId = () => (crypto.randomUUID
   ? crypto.randomUUID() : `doc-${Date.now()}-${Math.random()}`);
 const titleFromFileName = (name) => String(name || '')
   .replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').replace(/\s+/g, ' ')
-  .trim() || 'Document';
+  .trim() || t('document');
 const fileExtension = (name) => {
   const match = String(name || '').toLowerCase().match(/\.([a-z0-9]+)$/);
   return match ? match[1] : '';
@@ -519,21 +1191,21 @@ const IMAGE_EXTENSIONS = {
   jpg: 'jpeg', jpeg: 'jpeg', png: 'png', webp: 'webp', gif: 'gif', bmp: 'bmp',
 };
 const UNSUPPORTED_HINTS = {
-  doc: 'cet ancien fichier Word .doc n\'est pas pris en charge : convertis-le en .docx ou en PDF',
-  docm: 'ce document Word à macros n\'est pas accepté : enregistre une copie .docx sans macros, ou un PDF',
-  xls: 'ce tableur Excel n\'est pas pris en charge : exporte-le en PDF pour le lire page par page',
-  xlsx: 'ce tableur Excel n\'est pas pris en charge : exporte-le en PDF pour le lire page par page',
-  xlsm: 'ce tableur Excel à macros n\'est pas accepté : exporte-le en PDF',
-  ppt: 'cette ancienne présentation .ppt n\'est pas prise en charge : convertis-la en PDF',
-  pptx: 'cette présentation PowerPoint n\'est pas prise en charge : exporte-la en PDF',
-  epub: 'ce livre EPUB n\'est pas encore pris en charge : le PDF reste le format recommandé pour un livre',
-  odt: 'ce document OpenDocument n\'est pas encore pris en charge : exporte-le en PDF ou en .docx',
-  rtf: 'ce fichier RTF n\'est pas encore pris en charge : convertis-le en PDF ou en texte',
-  html: 'ce fichier HTML n\'est pas pris en charge : enregistre la page en PDF',
-  htm: 'ce fichier HTML n\'est pas pris en charge : enregistre la page en PDF',
-  heic: 'cette photo HEIC n\'est pas prise en charge : convertis-la en JPG',
-  heif: 'cette photo HEIF n\'est pas prise en charge : convertis-la en JPG',
-  csv: 'ce fichier CSV n\'est pas pris en charge : convertis-le en texte .txt ou en PDF',
+  doc: 'unsupportedDoc',
+  docm: 'unsupportedDocm',
+  xls: 'unsupportedXls',
+  xlsx: 'unsupportedXlsx',
+  xlsm: 'unsupportedXlsm',
+  ppt: 'unsupportedPpt',
+  pptx: 'unsupportedPptx',
+  epub: 'unsupportedEpub',
+  odt: 'unsupportedOdt',
+  rtf: 'unsupportedRtf',
+  html: 'unsupportedHtml',
+  htm: 'unsupportedHtm',
+  heic: 'unsupportedHeic',
+  heif: 'unsupportedHeif',
+  csv: 'unsupportedCsv',
 };
 
 // Classe un fichier : format reconnu, ou raison claire du refus.
@@ -541,29 +1213,29 @@ const UNSUPPORTED_HINTS = {
 // signature ensuite quand le format en possède une.
 async function classifyFile(file) {
   const ext = fileExtension(file.name);
-  if (UNSUPPORTED_HINTS[ext]) return { error: UNSUPPORTED_HINTS[ext] };
+  if (UNSUPPORTED_HINTS[ext]) return { error: t(UNSUPPORTED_HINTS[ext]) };
   const signature = await fileSignature(file).catch(() => 'unknown');
   if (ext === 'pdf' || signature === 'pdf') {
     if (signature !== 'pdf') {
-      return { error: 'ce fichier porte l\'extension .pdf mais n\'est pas un vrai PDF : vérifie l\'extension ou réexporte-le au bon format' };
+      return { error: t('ceFichierPorteLExtensionPdfMais') };
     }
     return { format: 'pdf' };
   }
   if (IMAGE_EXTENSIONS[ext]) {
     if (signature !== IMAGE_EXTENSIONS[ext]) {
-      return { error: 'cette image semble corrompue ou son extension ne correspond pas à son contenu : vérifie le fichier ou réexporte-le' };
+      return { error: t('cetteImageSembleCorrompueOuSonExtension') };
     }
     return { format: 'images' };
   }
   if (ext === 'docx') {
     if (signature !== 'zip') {
-      return { error: 'ce fichier .docx est illisible : vérifie qu\'il s\'ouvre dans Word, puis réexporte-le' };
+      return { error: t('ceFichierDocxEstIllisibleVerifieQu') };
     }
     return { format: 'docx' };
   }
   if (ext === 'txt' || ext === 'md' || ext === 'markdown') {
     if (['pdf', 'zip', 'ole', 'jpeg', 'png', 'webp', 'gif', 'bmp'].includes(signature)) {
-      return { error: 'ce fichier n\'est pas du texte malgré son extension : vérifie l\'extension ou réexporte-le au bon format' };
+      return { error: t('ceFichierNEstPasDuTexte') };
     }
     return { format: ext === 'txt' ? 'txt' : 'md' };
   }
@@ -572,23 +1244,21 @@ async function classifyFile(file) {
   }
   if (!ext && signature === 'zip') return { format: 'docx' };
   if (signature === 'ole') {
-    return { error: 'les anciens formats Office binaires ne sont pas pris en charge : convertis le fichier en PDF' };
+    return { error: t('lesAnciensFormatsOfficeBinairesNeSont') };
   }
   return {
-    error: 'format non pris en charge (acceptés : PDF, images de pages, '
-      + 'texte .txt, Markdown .md, Word .docx)',
+    error: t('formatNonPrisEnChargeAcceptesPdf'),
   };
 }
 
 /* ---------- Chargement paresseux des bibliothèques ---------- */
 
 const lazyLibs = {};
-function lazyOnce(key, loader, label) {
+function lazyOnce(key, loader, errorKey) {
   if (!lazyLibs[key]) {
     lazyLibs[key] = loader().catch((err) => {
       delete lazyLibs[key]; // un échec (hors ligne) ne condamne pas la session
-      throw new Error(`Le module ${label} n'a pas pu se charger. `
-        + 'Vérifie ta connexion (nécessaire à la première utilisation), puis réessaie.');
+      throw new Error(t(errorKey));
     });
   }
   return lazyLibs[key];
@@ -596,12 +1266,12 @@ function lazyOnce(key, loader, label) {
 function loadDomPurify() {
   return lazyOnce('dompurify',
     () => import('./vendor/formats/dompurify.mjs').then((mod) => mod.default),
-    'de lecture');
+    'moduleLectureIndisponible');
 }
 function loadMarked() {
   return lazyOnce('marked',
     () => import('./vendor/formats/marked.mjs').then((mod) => mod.marked || mod.default),
-    'Markdown');
+    'moduleMarkdownIndisponible');
 }
 function loadMammoth() {
   if (!lazyLibs.mammoth) {
@@ -612,9 +1282,7 @@ function loadMammoth() {
       script.onload = () => (window.mammoth
         ? resolve(window.mammoth)
         : reject(new Error('mammoth indisponible')));
-      script.onerror = () => reject(new Error(
-        'Le module Word n\'a pas pu se charger. Vérifie ta connexion '
-        + '(nécessaire à la première utilisation), puis réessaie.'));
+      script.onerror = () => reject(new Error(t('moduleWordIndisponible')));
       document.head.appendChild(script);
     }).catch((err) => { delete lazyLibs.mammoth; throw err; });
   }
@@ -656,7 +1324,7 @@ async function sanitizeHtml(html) {
       const alt = img.getAttribute('alt');
       const note = document.createElement('span');
       note.className = 'derived-image-note';
-      note.textContent = alt ? `🖼 ${alt} (image externe non chargée)` : '🖼 (image externe non chargée)';
+      note.textContent = alt ? t('imageExterneNonChargee', { alt: alt }) : t('imageExterneNonChargeeSansAlt');
       img.replaceWith(note);
     } else {
       img.removeAttribute('src');
@@ -813,7 +1481,7 @@ function paginateBlocks(rawBlocks) {
     else if (current.length && block.heavy && currentWords > 380) flush();
     if (block.heading) {
       outline.push({
-        title: block.text.slice(0, 120) || `Page ${pages.length + 1}`,
+        title: block.text.slice(0, 120) || t('page', { page: pages.length + 1 }),
         page: pages.length + 1,
         depth: Math.min(block.heading - 1, 4),
       });
@@ -830,13 +1498,10 @@ function paginateBlocks(rawBlocks) {
 function checkDerivedLimits(pages, fileName) {
   const chars = pages.reduce((sum, p) => sum + p.text.length, 0);
   if (pages.length > MAX_DERIVED_PAGES) {
-    throw new Error(`« ${fileName} » donnerait ${pages.length} pages de lecture `
-      + `(maximum ${MAX_DERIVED_PAGES}). Convertis-le en PDF pour l'ajouter.`);
+    throw new Error(t('donneraitPagesDeLectureMaximumConvertisLe', { fileName: fileName, count: pages.length, MAX_DERIVED_PAGES: MAX_DERIVED_PAGES }));
   }
   if (chars > MAX_DERIVED_CHARS) {
-    throw new Error(`« ${fileName} » contient trop de texte à convertir `
-      + `(${Math.round(chars / 1000000)} millions de caractères, maximum 12). `
-      + 'Convertis-le en PDF pour l\'ajouter.');
+    throw new Error(t('contientTropDeTexteAConvertirMillions', { fileName: fileName, chars: Math.round(chars / 1000000) }));
   }
 }
 
@@ -862,13 +1527,12 @@ function decodeTextBuffer(buffer) {
 
 async function convertTextFile(file, format) {
   if (file.size > MAX_TEXT_BYTES) {
-    throw new Error(`« ${file.name} » est trop gros pour un fichier texte `
-      + `(${formatMo(file.size)}, maximum ${formatMo(MAX_TEXT_BYTES)}).`);
+    throw new Error(t('estTropGrosPourUnFichierTexte', { name: file.name, size: formatMo(file.size), maxSize: formatMo(MAX_TEXT_BYTES) }));
   }
   const buffer = await file.arrayBuffer();
   const raw = decodeTextBuffer(buffer);
   if (raw.includes('\u0000')) {
-    throw new Error(`« ${file.name} » contient des données binaires : ce n'est pas du texte lisible.`);
+    throw new Error(t('contientDesDonneesBinairesCeNEst', { name: file.name }));
   }
   const text = raw.replace(/\r\n?/g, '\n');
   let blocks;
@@ -890,7 +1554,7 @@ async function convertTextFile(file, format) {
       });
   }
   if (!blocks.length) {
-    throw new Error(`« ${file.name} » ne contient aucun texte à lire.`);
+    throw new Error(t('neContientAucunTexteALire', { name: file.name }));
   }
   const { pages, outline } = paginateBlocks(blocks);
   checkDerivedLimits(pages, file.name);
@@ -909,17 +1573,17 @@ function inspectDocxArchive(buffer, fileName) {
   for (let i = bytes.length - 22; i >= min; i -= 1) {
     if (view.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
   }
-  if (eocd < 0) throw new Error(`« ${fileName} » est un .docx illisible : vérifie qu'il s'ouvre dans Word, puis réexporte-le.`);
+  if (eocd < 0) throw new Error(t('estUnDocxIllisibleVerifieQuIl', { fileName: fileName }));
   const count = view.getUint16(eocd + 10, true);
   let offset = view.getUint32(eocd + 16, true);
   if (count > 2000) {
-    throw new Error(`« ${fileName} » contient trop d'éléments (${count}) pour être converti en toute sécurité.`);
+    throw new Error(t('contientTropDElementsPourEtreConverti', { fileName: fileName, count: count }));
   }
   const names = new Set();
   let totalUncompressed = 0;
   for (let i = 0; i < count; i += 1) {
     if (offset + 46 > bytes.length || view.getUint32(offset, true) !== 0x02014b50) {
-      throw new Error(`« ${fileName} » est un .docx illisible : vérifie qu'il s'ouvre dans Word, puis réexporte-le.`);
+      throw new Error(t('estUnDocxIllisibleVerifieQuIl', { fileName: fileName }));
     }
     const flags = view.getUint16(offset + 8, true);
     const compressed = view.getUint32(offset + 20, true);
@@ -931,32 +1595,30 @@ function inspectDocxArchive(buffer, fileName) {
       bytes.slice(offset + 46, offset + 46 + nameLength));
     names.add(name);
     if (flags & 0x1) {
-      throw new Error(`« ${fileName} » est chiffré ou protégé par un mot de passe : enlève la protection puis réessaie.`);
+      throw new Error(t('estChiffreOuProtegeParUnMot', { fileName: fileName }));
     }
     if (/vbaProject|vbaData|\.bin$/i.test(name) && /macro|vba/i.test(name)) {
-      throw new Error(`« ${fileName} » contient des macros : enregistre une copie .docx sans macros, ou un PDF.`);
+      throw new Error(t('contientDesMacrosEnregistreUneCopieDocx', { fileName: fileName }));
     }
     totalUncompressed += uncompressed;
     if (uncompressed > 80 * 1024 * 1024
         || (compressed > 0 && uncompressed / compressed > 120
           && uncompressed > 10 * 1024 * 1024)) {
-      throw new Error(`« ${fileName} » est trop complexe pour être converti en toute sécurité. Convertis-le en PDF pour l'ajouter.`);
+      throw new Error(t('estTropComplexePourEtreConvertiEn', { fileName: fileName }));
     }
     offset += 46 + nameLength + extraLength + commentLength;
   }
   if (totalUncompressed > 250 * 1024 * 1024) {
-    throw new Error(`« ${fileName} » est trop volumineux une fois décompressé pour être converti en toute sécurité.`);
+    throw new Error(t('estTropVolumineuxUneFoisDecompressePour', { fileName: fileName }));
   }
   if (!names.has('[Content_Types].xml') || !names.has('word/document.xml')) {
-    throw new Error(`« ${fileName} » n'est pas un document Word .docx valide.`);
+    throw new Error(t('nEstPasUnDocumentWordDocx', { fileName: fileName }));
   }
 }
 
 async function convertDocxFile(file) {
   if (file.size > MAX_DOCX_BYTES) {
-    throw new Error(`« ${file.name} » est trop gros pour un document Word `
-      + `(${formatMo(file.size)}, maximum ${formatMo(MAX_DOCX_BYTES)}). `
-      + 'Convertis-le en PDF pour l\'ajouter.');
+    throw new Error(t('estTropGrosPourUnDocumentWord', { name: file.name, size: formatMo(file.size), maxSize: formatMo(MAX_DOCX_BYTES) }));
   }
   const buffer = await file.arrayBuffer();
   inspectDocxArchive(buffer, file.name);
@@ -979,7 +1641,7 @@ async function convertDocxFile(file) {
         for (let i = 0; i < binary.length; i += 1) data[i] = binary.charCodeAt(i);
         assetCounter += 1;
         if (assetCounter > 500 || assets.reduce((sum, a) => sum + a.blob.size, 0) + data.length > 150 * 1024 * 1024) {
-          throw new Error('Ce document Word contient trop d\'images pour être converti en toute sécurité. Convertis-le en PDF pour l\'ajouter.');
+          throw new Error(t('ceDocumentWordContientTropDImages'));
         }
         const assetId = `img-${assetCounter}`;
         assets.push({
@@ -993,7 +1655,7 @@ async function convertDocxFile(file) {
   const html = await sanitizeHtml(result.value || '');
   const blocks = blocksFromHtml(html);
   if (!blocks.length) {
-    throw new Error(`« ${file.name} » ne contient aucun texte à lire.`);
+    throw new Error(t('neContientAucunTexteALire', { name: file.name }));
   }
   const { pages, outline } = paginateBlocks(blocks);
   checkDerivedLimits(pages, file.name);
@@ -1011,13 +1673,13 @@ function imagesBookTitle(files) {
   if (first && first.length > 2 && !/^(page|img|image|scan|photo)$/i.test(first)) {
     return first;
   }
-  return files.length > 1 ? 'Pages photographiées' : 'Page photographiée';
+  return files.length > 1 ? t('pagesPhotographiees') : t('pagePhotographiee');
 }
 
 async function convertImageFiles(files) {
   const sorted = [...files].sort(naturalCompare);
   if (sorted.length > 1000) {
-    throw new Error('Trop d\'images en une fois (maximum 1 000 images, une par page).');
+    throw new Error(t('tropDImagesEnUneFoisMaximum'));
   }
   const pages = [];
   const assets = [];
@@ -1025,20 +1687,20 @@ async function convertImageFiles(files) {
   let totalSize = 0;
   for (let i = 0; i < sorted.length; i += 1) {
     const file = sorted[i];
-    if (file.size === 0) throw new Error(`« ${file.name} » est vide (0 octet).`);
+    if (file.size === 0) throw new Error(t('estVideOctet', { name: file.name }));
     if (file.size > MAX_IMAGE_BYTES) {
-      throw new Error(`« ${file.name} » est trop grosse (${formatMo(file.size)}, maximum ${formatMo(MAX_IMAGE_BYTES)} par image).`);
+      throw new Error(t('estTropGrosseMaximumParImage', { name: file.name, size: formatMo(file.size), maxSize: formatMo(MAX_IMAGE_BYTES) }));
     }
     totalSize += file.size;
     let bitmap = null;
     try {
       bitmap = await createImageBitmap(file);
       if (bitmap.width * bitmap.height > MAX_IMAGE_PIXELS) {
-        throw new Error(`« ${file.name} » est trop grande en pixels (${bitmap.width}×${bitmap.height}) pour être lue confortablement.`);
+        throw new Error(t('estTropGrandeEnPixelsPourEtre', { name: file.name, width: bitmap.width, height: bitmap.height }));
       }
     } catch (err) {
       if (err && /trop grande/.test(err.message)) throw err;
-      throw new Error(`« ${file.name} » n'a pas pu être décodée comme image.`);
+      throw new Error(t('nAPasPuEtreDecodeeComme', { name: file.name }));
     } finally {
       if (bitmap && bitmap.close) bitmap.close();
     }
@@ -1064,7 +1726,7 @@ async function convertImageFiles(files) {
 
 function reportUnexpected(err) {
   console.error(err);
-  toast('Un problème est survenu. Réessaie ; ta progression est intacte.', 6000);
+  toast(t('unProblemeEstSurvenuReessaieTaProgression'), 6000);
 }
 
 async function cleanupOrphans() {
@@ -1190,21 +1852,18 @@ async function refreshStorageUsage(documentsBytes = app.documentsBytes) {
     } catch { usage = null; }
   }
   if (token !== app.storageToken) return; // un calcul plus récent a gagné
-  const documentsText = `Documents : environ ${formatBytes(documentsBytes)}`;
+  const documentsText = t('documentsEnviron', { size: formatBytes(documentsBytes) });
   if (usage === null) {
-    totalEl.textContent = 'Espace utilisé sur cet appareil : '
-      + `environ ${formatBytes(documentsBytes)} pour tes documents`;
+    totalEl.textContent = t('espaceUtiliseSurCetAppareilEnvironPour', { size: formatBytes(documentsBytes) });
     setStorageDetail([documentsText,
-      'Application et caches : non mesurables dans ce navigateur '
-      + '(quelques mégaoctets en général).']);
+      t('applicationEtCachesNonMesurablesDansCe')]);
     return;
   }
   // L'estimation du navigateur peut être inférieure à la somme des
   // fichiers (compression, arrondis) : ne jamais afficher un reste
   // négatif ni un total inférieur aux documents connus.
   const total = Math.max(usage, documentsBytes);
-  totalEl.textContent = 'Espace utilisé sur cet appareil : '
-    + `environ ${formatBytes(total)}`;
+  totalEl.textContent = t('espaceUtiliseSurCetAppareilEnviron', { size: formatBytes(total) });
   // Détail honnête (v1.4.6) : le reste de l'estimation n'est pas
   // forcément l'application. Pendant la lecture, le navigateur peut
   // conserver temporairement une ancienne copie des documents dans
@@ -1221,20 +1880,18 @@ async function refreshStorageUsage(documentsBytes = app.documentsBytes) {
     // centaines de Ko ; au-delà, c'est une copie temporaire réelle.
     const tempThreshold = Math.max(2 * 1024 * 1024, documentsBytes * 0.1);
     const lines = [documentsText,
-      `Application et caches : environ ${formatBytes(cachesBytes)}`];
+      t('applicationEtCachesEnviron', { size: formatBytes(cachesBytes) })];
     if (tempBytes > tempThreshold) {
-      lines.push(`Copie temporaire du navigateur : environ ${formatBytes(tempBytes)} `
-        + '(ancienne copie des documents, elle disparaîtra d\'elle-même).');
+      lines.push(t('copieTemporaireDuNavigateurEnvironAncienneCopie', { size: formatBytes(tempBytes) }));
     }
     setStorageDetail(lines);
     return;
   }
   setStorageDetail(usage > documentsBytes
     ? [documentsText,
-      'Application, caches et copie temporaire du navigateur : '
-      + `environ ${formatBytes(usage - documentsBytes)}`]
+      t('applicationCachesEtCopieTemporaireDuNavigateur', { size: formatBytes(usage - documentsBytes) })]
     : [documentsText,
-      "Application et caches inclus dans l'estimation du navigateur."]);
+      t('applicationEtCachesInclusDansLEstimation')]);
 }
 
 async function renderLibrary() {
@@ -1286,23 +1943,23 @@ async function renderLibrary() {
       <div class="doc-head">
         <h3 title="${escapeHtml(doc.title)}">${escapeHtml(doc.title)}</h3>
         <span class="doc-icon-actions">
-          <button class="doc-icon-btn" data-action="rename" title="Renommer"
-                  aria-label="Renommer ${escapeHtml(doc.title)}">✎</button>
-          <button class="doc-icon-btn doc-icon-danger" data-action="delete" title="Supprimer"
-                  aria-label="Supprimer ${escapeHtml(doc.title)}">🗑</button>
+          <button class="doc-icon-btn" data-action="rename" title="${t('renommer')}"
+                  aria-label="${t('renommerDocument', { title: escapeHtml(doc.title) })}">✎</button>
+          <button class="doc-icon-btn doc-icon-danger" data-action="delete" title="${t('supprimer')}"
+                  aria-label="${t('supprimerDocument', { title: escapeHtml(doc.title) })}">🗑</button>
         </span>
       </div>
-      <p class="doc-meta"><span class="doc-meta-line"><span class="format-badge format-badge--${FORMAT_LABELS[docFormat(doc)] ? docFormat(doc) : 'document'}">${FORMAT_LABELS[docFormat(doc)] || 'Document'}</span>${finished ? '<span class="finished-badge">✓ Terminé</span>' : ''}${read} page${read > 1 ? 's' : ''} lue${read > 1 ? 's' : ''} sur ${doc.numPages} · ${percent}&nbsp;%</span><span class="doc-meta-line">${finished ? 'Toutes les pages sont lues' : `${remaining} page${remaining > 1 ? 's' : ''} restante${remaining > 1 ? 's' : ''}`}${reread ? ` · ${reread} à relire` : ''}</span><span class="doc-meta-line">Poids du document : environ ${formatBytes(storedSizes.get(doc.id) || 0)}</span></p>
+      <p class="doc-meta"><span class="doc-meta-line"><span class="format-badge format-badge--${FORMAT_KEYS[docFormat(doc)] ? docFormat(doc) : 'document'}">${formatLabel(docFormat(doc))}</span>${finished ? `<span class="finished-badge">${t('termineBadge')}</span>` : ''}${t('docMetaPagesLues', { count: read, total: doc.numPages, percent })}</span><span class="doc-meta-line">${finished ? t('toutesLesPagesSontLues') : t('docMetaPagesRestantes', { count: remaining })}${reread ? t('docMetaARelire', { count: reread }) : ''}</span><span class="doc-meta-line">${t('poidsDuDocument', { size: formatBytes(storedSizes.get(doc.id) || 0) })}</span></p>
       <div class="progress-track" role="progressbar" aria-valuenow="${percent}"
            aria-valuemin="0" aria-valuemax="100"
-           aria-label="Progression de ${escapeHtml(doc.title)} : ${percent} %">
+           aria-label="${t('progressionDe', { title: escapeHtml(doc.title), percent })}">
         <div class="progress-fill" style="width:${percent}%"></div>
       </div>
       <div class="doc-actions">
         <button class="btn btn-primary btn-resume" data-action="resume">
-          ${resume ? `▶ Reprendre · page ${resume}` : '↺ Relire depuis le début'}
+          ${resume ? t('reprendrePageResume', { page: resume }) : t('relireDepuisLeDebut')}
         </button>
-        <button class="btn btn-outline btn-map" data-action="map">▦ Carte</button>
+        <button class="btn btn-outline btn-map" data-action="map">${t('carteBouton')}</button>
       </div>`;
 
     card.querySelector('[data-action="resume"]').addEventListener('click', () => {
@@ -1325,25 +1982,22 @@ function pdfErrorMessage(err, fileName) {
   const name = err && err.name;
   const message = String((err && err.message) || '');
   if (name === 'PasswordException' || /password/i.test(message)) {
-    return `« ${fileName} » est protégé par un mot de passe : ` +
-      'enlève la protection puis réessaie.';
+    return t('estProtegeParUnMotDePasse', { fileName: fileName });
   }
   if (name === 'InvalidPDFException' || /invalid pdf|corrupt|missing pdf/i.test(message)) {
-    return `« ${fileName} » n'est pas un PDF lisible (fichier corrompu ou incomplet).`;
+    return t('nEstPasUnPdfLisibleFichier', { fileName: fileName });
   }
   if (name === 'QuotaExceededError' || /quota/i.test(message)) {
-    return `Pas assez de place sur l'appareil pour « ${fileName} ». ` +
-      'Libère de l\'espace ou supprime un livre, puis réessaie.';
+    return t('pasAssezDePlaceSurLAppareil', { fileName: fileName });
   }
-  return `Impossible d'ajouter « ${fileName} ». Réessaie, ou vérifie que le fichier s'ouvre dans un autre lecteur PDF.`;
+  return t('impossibleDAjouterReessaieOuVerifieQue', { fileName: fileName });
 }
 
 async function checkStorageRoom(bytes, label) {
   if (navigator.storage && navigator.storage.estimate) {
     const { quota = 0, usage = 0 } = await navigator.storage.estimate().catch(() => ({}));
     if (quota && bytes > (quota - usage) * 0.95) {
-      throw new Error(`Pas assez de place sur l'appareil pour ${label} `
-        + `(${formatMo(bytes)}). Libère de l'espace puis réessaie.`);
+      throw new Error(t('pasAssezDePlace', { label: label, size: formatMo(bytes) }));
     }
   }
 }
@@ -1357,8 +2011,7 @@ async function findDuplicate(sha256) {
 
 async function importPdfFile(file) {
   if (file.size > MAX_PDF_BYTES) {
-    throw new Error(`« ${file.name} » est trop gros (${formatMo(file.size)}, `
-      + `maximum ${formatMo(MAX_PDF_BYTES)}).`);
+    throw new Error(t('estTropGrosMaximum', { name: file.name, size: formatMo(file.size), maxSize: formatMo(MAX_PDF_BYTES) }));
   }
   await checkStorageRoom(file.size, `« ${file.name} »`);
   let pdf = null;
@@ -1422,10 +2075,9 @@ async function importDerivedFile(file, format) {
 async function importImageBook(files) {
   const total = files.reduce((sum, f) => sum + f.size, 0);
   if (total > MAX_PDF_BYTES) {
-    throw new Error(`Ce lot d'images est trop gros (${formatMo(total)}, `
-      + `maximum ${formatMo(MAX_PDF_BYTES)}).`);
+    throw new Error(t('ceLotDImagesEstTropGros', { size: formatMo(total), maxSize: formatMo(MAX_PDF_BYTES) }));
   }
-  await checkStorageRoom(total, 'ce lot d\'images');
+  await checkStorageRoom(total, t('ceLotDImages'));
   const converted = await convertImageFiles(files);
   const doc = {
     id: newDocId(),
@@ -1455,7 +2107,7 @@ async function importFiles(fileList) {
   const classified = [];
   for (const file of all) {
     if (file.size === 0) {
-      failures.push(`« ${file.name} » est vide (0 octet)`);
+      failures.push(t('fichierVide', { name: file.name }));
       continue;
     }
     const result = await classifyFile(file);
@@ -1478,13 +2130,13 @@ async function importFiles(fileList) {
   if (imageFiles.length) {
     jobs.push({
       label: imageFiles.length > 1
-        ? `${imageFiles.length} images (un seul livre)` : imageFiles[0].name,
+        ? t('imagesUnSeulLivre', { count: imageFiles.length }) : imageFiles[0].name,
       run: () => importImageBook(imageFiles),
     });
   }
   for (const job of jobs) {
     try {
-      toast(`Ajout de « ${job.label} »…`, 20000);
+      toast(t('ajoutDe', { label: job.label }), 20000);
       const doc = await job.run();
       if (doc.duplicate) {
         duplicates.push(doc.title);
@@ -1492,27 +2144,28 @@ async function importFiles(fileList) {
       }
       imported += 1;
       if (doc.format === 'docx') {
-        notes.push('mise en forme Word simplifiée pour la lecture (contenu fidèle, pas un fac-similé)');
+        notes.push(t('miseEnFormeWordSimplifieePourLa'));
       } else if (doc.format === 'images' && doc.numPages > 1) {
-        notes.push(`${doc.numPages} images regroupées en un seul livre, dans l'ordre naturel des noms`);
+        notes.push(t('imagesRegroupeesEnUnSeulLivreDans', { numPages: doc.numPages }));
       }
     } catch (err) {
       console.warn(err);
       const message = err && err.message ? err.message : '';
       failures.push(/quota|place/i.test(message)
-        ? `pas assez de place sur l'appareil pour « ${job.label} »`
-        : (message.replace(/\.$/, '') || `impossible d'ajouter « ${job.label} »`));
+        ? t('pasAssezDePlaceDetail', { label: job.label })
+        : (message.replace(/\.$/, '') || t('impossibleDAjouter', { label: job.label })));
     }
   }
   if (imported) await renderLibrary();
   const parts = [];
-  if (imported) parts.push(`${plural(imported, 'document')} ajouté${imported > 1 ? 's' : ''} à ta bibliothèque`);
+  if (imported) parts.push(t('documentsAjoutesBibliotheque', { count: imported }));
   if (duplicates.length) {
-    parts.push(`déjà présent${duplicates.length > 1 ? 's' : ''}, non réimporté${duplicates.length > 1 ? 's' : ''} : ${duplicates.map((t) => `« ${t} »`).join(', ')}`);
+    parts.push(t('dejaPresentsNonReimportes',
+      { count: duplicates.length, titles: duplicates.map((x) => `« ${x} »`).join(', ') }));
   }
   if (notes.length) parts.push(notes.join(' ; '));
   if (failures.length) {
-    parts.push(`${plural(failures.length, 'refus')} : ${failures.join(' ; ')}`);
+    parts.push(t('refusDetail', { pluralText: plural(failures.length, 'refus'), failures: failures.join(' ; ') }));
   }
   if (parts.length) {
     toast(`${parts.join('. ')}.`, failures.length || duplicates.length ? 9000 : 5000);
@@ -1530,7 +2183,7 @@ function renameDocument(doc) {
     if (dialog.returnValue !== 'ok') return;
     const title = input.value.trim().slice(0, 120);
     if (!title) {
-      toast('Titre vide : le document n\'a pas été renommé.', 5000);
+      toast(t('titreVideLeDocumentNAPas'), 5000);
       return;
     }
     const previous = doc.title;
@@ -1540,7 +2193,7 @@ function renameDocument(doc) {
     } catch (err) {
       doc.title = previous;
       console.error(err);
-      toast('Le renommage a échoué : rien n\'a changé.', 6000);
+      toast(t('leRenommageAEchoueRienNA'), 6000);
       return;
     }
     if (app.doc && app.doc.id === doc.id) {
@@ -1549,14 +2202,15 @@ function renameDocument(doc) {
       $('map-title').textContent = title;
     }
     await renderLibrary();
-    toast('Document renommé.');
+    toast(t('documentRenomme'));
   };
 }
 
 function deleteDocument(doc, storedBytes) {
   const dialog = $('dialog-delete');
-  $('delete-text').textContent = `« ${doc.title} » (${plural(doc.numPages, 'page')}`
-    + `${Number.isFinite(storedBytes) ? ` · environ ${formatBytes(storedBytes)}` : ''})`;
+  $('delete-text').textContent = Number.isFinite(storedBytes)
+    ? t('documentEtPagesPoids', { title: doc.title, pluralText: plural(doc.numPages, 'page'), size: formatBytes(storedBytes) })
+    : t('documentEtPagesFerme', { title: doc.title, pluralText: plural(doc.numPages, 'page') });
   dialog.returnValue = '';
   dialog.showModal();
   dialog.onclose = async () => {
@@ -1565,7 +2219,7 @@ function deleteDocument(doc, storedBytes) {
       await dbDeleteDocument(doc.id);
     } catch (err) {
       console.error(err);
-      toast('La suppression a échoué : le document est toujours là.', 6000);
+      toast(t('laSuppressionAEchoueLeDocumentEst'), 6000);
       return;
     }
     if (app.doc && app.doc.id === doc.id) {
@@ -1582,7 +2236,7 @@ function deleteDocument(doc, storedBytes) {
       stopRevision();
     }
     await renderLibrary();
-    toast('Document supprimé.');
+    toast(t('documentSupprime'));
   };
 }
 
@@ -1591,7 +2245,8 @@ function deleteDocument(doc, storedBytes) {
 // progression (lues et à relire) est démarquée, atomiquement.
 function restartDocument(doc, onDone) {
   const dialog = $('dialog-restart');
-  $('restart-text').textContent = `« ${doc.title} » (${plural(doc.numPages, 'page')})`;
+  $('restart-text').textContent = t('documentEtPagesFerme',
+    { title: doc.title, pluralText: plural(doc.numPages, 'page') });
   dialog.returnValue = '';
   dialog.showModal();
   dialog.onclose = async () => {
@@ -1600,8 +2255,7 @@ function restartDocument(doc, onDone) {
       await dbResetProgress(doc.id);
     } catch (err) {
       console.error(err);
-      toast('Impossible de recommencer : le stockage de l\'appareil est '
-        + 'peut-être plein. Ta progression est intacte.', 6000);
+      toast(t('impossibleDeRecommencerLeStockageDeL'), 6000);
       return;
     }
     if (app.doc && app.doc.id === doc.id) {
@@ -1614,7 +2268,7 @@ function restartDocument(doc, onDone) {
       updateReaderUi();
     }
     refreshStorageUsage().catch(() => {});
-    toast('Document recommencé : toutes les pages sont à lire. Bonne relecture !', 4500);
+    toast(t('documentRecommenceToutesLesPagesSontA'), 4500);
     if (onDone) await onDone();
   };
 }
@@ -1649,12 +2303,12 @@ async function openDocument(docId, startPage, { showMap = false } = {}) {
   ]);
   if (token !== app.openToken) return;
   if (!doc) {
-    toast('Document introuvable.');
+    toast(t('documentIntrouvablePoint'));
     return;
   }
   if (meta) mergeDocMeta([doc], [meta]);
   const format = docFormat(doc);
-  toast('Ouverture du document…', 15000);
+  toast(t('ouvertureDuDocument'), 15000);
   cancelSearchIndex();
   clearSearchHighlight();
   closeCurrentDocument();
@@ -1676,7 +2330,7 @@ async function openDocument(docId, startPage, { showMap = false } = {}) {
       derivedPages = (await dbGetDerivedPages(docId))
         .sort((a, b) => a.page - b.page);
       if (derivedPages.length !== doc.numPages) {
-        throw new Error('pages dérivées absentes ou incomplètes');
+        throw new Error(t('pagesDeriveesAbsentesOuIncompletes'));
       }
     }
     if (token !== app.openToken) {
@@ -1693,7 +2347,7 @@ async function openDocument(docId, startPage, { showMap = false } = {}) {
     }
     if (!stillThere) {
       if (pdf) await pdf.destroy().catch(() => {});
-      toast('Ce document vient d\'être supprimé.');
+      toast(t('ceDocumentVientDEtreSupprime'));
       await renderLibrary();
       showView('library');
       return;
@@ -1715,7 +2369,7 @@ async function openDocument(docId, startPage, { showMap = false } = {}) {
     $('reader-title').title = stillThere.title;
     $('map-title').textContent = stillThere.title;
     $('map-title').title = stillThere.title;
-    $('goto-total').textContent = `sur ${stillThere.numPages}`;
+    $('goto-total').textContent = t('gotoSurTotal', { total: stillThere.numPages });
     $('goto-input').max = stillThere.numPages;
     if (showMap) {
       app.currentPage = Math.min(Math.max(1, Math.round(startPage) || 1), stillThere.numPages);
@@ -1726,15 +2380,14 @@ async function openDocument(docId, startPage, { showMap = false } = {}) {
       showView('reader');
       await goToPage(startPage || firstUnreadPage(stillThere.numPages, app.states) || 1);
     }
-    toast(`« ${stillThere.title} » — page ${app.currentPage} sur ${stillThere.numPages}.`, 2200);
+    toast(t('pageSur', { title: stillThere.title, currentPage: app.currentPage, numPages: stillThere.numPages }), 2200);
   } catch (err) {
     if (token !== app.openToken) return;
     console.warn(err);
     if (pdf) await pdf.destroy().catch(() => {});
     closeCurrentDocument();
     app.doc = null;
-    toast(`Impossible d'ouvrir « ${doc.title} ». Réessaie ; si le problème persiste, `
-      + 'supprime le document (progression et signets seront perdus) puis réimporte-le.', 8000);
+    toast(t('impossibleDOuvrirReessaieSiLeProbleme', { title: doc.title }), 8000);
     await renderLibrary().catch(() => {});
     showView('library');
   }
@@ -1807,14 +2460,14 @@ async function renderDerivedPage({ resetScroll = false } = {}) {
   if (!page) {
     article.hidden = false;
     image.hidden = true;
-    article.innerHTML = '<p dir="auto">Page illisible.</p>';
+    article.innerHTML = t('pageIllisible');
     return;
   }
   const fitWidth = Math.max(280, scroll.clientWidth || window.innerWidth - 32);
   if (format === 'images') {
     article.hidden = true;
     image.hidden = false;
-    image.alt = `Page ${app.currentPage} sur ${app.doc.numPages} — ${app.doc.title}`;
+    image.alt = t('pageSurTitre', { currentPage: app.currentPage, numPages: app.doc.numPages, title: app.doc.title });
     image.removeAttribute('src');
     const url = await assetObjectUrl(page.assetId);
     if (token !== app.renderToken) return;
@@ -1822,7 +2475,7 @@ async function renderDerivedPage({ resetScroll = false } = {}) {
     else {
       article.hidden = false;
       image.hidden = true;
-      article.innerHTML = '<p dir="auto">Cette page image est illisible.</p>';
+      article.innerHTML = t('cettePageImageEstIllisible');
       return;
     }
     const width = Math.floor(fitWidth * zoom());
@@ -1947,23 +2600,23 @@ async function renderCurrentPage({ resetScroll = false } = {}) {
     if (token !== app.renderToken) return;
     console.error(err);
     loading.hidden = false;
-    loading.textContent = 'Cette page n\'a pas pu s\'afficher.';
+    loading.textContent = t('cettePageNAPasPuS');
     const ctx2 = canvas.getContext('2d');
     ctx2.clearRect(0, 0, canvas.width, canvas.height);
   }
 }
 
 function pageStatusLabel(state) {
-  if (state === 'read') return '✓ Lue';
-  if (state === 'reread') return '🔖 À relire';
-  return 'À lire';
+  if (state === 'read') return t('lue');
+  if (state === 'reread') return t('aRelire');
+  return t('aLire');
 }
 
 function updateReaderUi() {
   if (!app.doc) return;
   const state = app.states.get(app.currentPage);
   $('goto-input').value = app.currentPage;
-  $('zoom-label').textContent = `${Math.round(zoom() * 100)} %`;
+  $('zoom-label').textContent = t('zoomPercent', { percent: Math.round(zoom() * 100) });
   $('btn-prev').disabled = app.currentPage <= 1;
   $('btn-next').disabled = app.currentPage >= app.doc.numPages;
   $('btn-unmark').disabled = !state;
@@ -1977,17 +2630,18 @@ function updateReaderUi() {
   indicator.hidden = !bookmarkName;
   indicator.textContent = bookmarkName ? `📌 ${bookmarkName}` : '';
   $('btn-bookmark-page').setAttribute('aria-pressed', bookmarkName ? 'true' : 'false');
-  $('btn-bookmark-page').textContent = bookmarkName ? '📌 Modifier le signet' : '📌 Ajouter un signet';
+  $('btn-bookmark-page').textContent = bookmarkName ? t('modifierLeSignet') : t('ajouterUnSignet');
   $('bookmark-count').textContent = app.bookmarks.size ? `(${app.bookmarks.size})` : '';
   const { reread } = countStates(app.states);
   $('reread-count').textContent = reread ? `(${reread})` : '';
   $('fs-page-label').textContent = `${app.currentPage} / ${app.doc.numPages}`
     + (bookmarkName ? ' 📌' : '')
     + (app.revision && app.revision.docId === app.doc.id
-      ? ` · Révision ${app.revision.index + 1}/${app.revision.total}` : '');
-  $('page-canvas').setAttribute('aria-label',
-    `Page ${app.currentPage} sur ${app.doc.numPages} de ${app.doc.title}, ${pageStatusLabel(state)}`
-    + (bookmarkName ? `, signet ${bookmarkName}` : ''));
+      ? t('revision', { index: app.revision.index + 1, total: app.revision.total }) : '');
+  const canvasLabel = t('pageSurDe', { currentPage: app.currentPage, numPages: app.doc.numPages, title: app.doc.title, pageStatusLabel: pageStatusLabel(state) })
+    + (bookmarkName ? t('signet', { bookmarkName: bookmarkName }) : '');
+  $('page-canvas').dataset.baseLabel = canvasLabel;
+  $('page-canvas').setAttribute('aria-label', canvasLabel);
   $('btn-zoom-in').disabled = zoom() >= ZOOM_MAX - 1e-9;
   $('btn-zoom-out').disabled = zoom() <= ZOOM_MIN + 1e-9;
   $('fs-zoom-in').disabled = zoom() >= ZOOM_MAX - 1e-9;
@@ -2011,8 +2665,7 @@ async function setPageState(page, state) {
     }
   } catch (err) {
     console.error(err);
-    toast('Impossible d\'enregistrer : le stockage de l\'appareil est peut-être plein. '
-      + 'Ta progression précédente est intacte.', 6000);
+    toast(t('impossibleDEnregistrerLeStockageDeL'), 6000);
     updateReaderUi();
     return false;
   }
@@ -2073,11 +2726,11 @@ async function markCurrentAsReadInner() {
   if (!isLast && app.currentPage === page) {
     await goToPage(page + 1);
     if (nowComplete && !wasComplete && !sessionDone) {
-      toast('Livre terminé 🎉 Toutes les pages sont lues. Bravo !', 5000);
+      toast(t('livreTermineToutesLesPagesSontLues'), 5000);
     }
   } else if (isLast) {
     updateReaderUi();
-    if (!sessionDone && !wasRead) toast('Dernière page du livre. Bravo ! 🎉', 4500);
+    if (!sessionDone && !wasRead) toast(t('dernierePageDuLivreBravo'), 4500);
   }
 
   if (sessionDone) {
@@ -2085,13 +2738,12 @@ async function markCurrentAsReadInner() {
     app.session = null;
     updateSessionUi();
     const resume = firstUnreadPage(app.doc.numPages, app.states);
-    $('session-title').textContent = 'Session terminée 🎉';
+    $('session-title').textContent = t('sessionTerminee');
     $('session-summary-text').textContent = resume
-      ? `${target} page${target > 1 ? 's' : ''} lue${target > 1 ? 's' : ''}. ` +
-        (isLast ? 'Dernière page du livre. Bravo ! ' : '') +
-        `Tu reprendras à la page ${resume}. Repose-toi, le livre t'attend.`
-      : `${target} page${target > 1 ? 's' : ''} lue${target > 1 ? 's' : ''}, ` +
-        'et le livre est terminé. Bravo !';
+      ? t('sessionPagesLues', { count: target }) +
+        (isLast ? t('dernierePageBravo') : '') +
+        t('tuReprendrasALaPageReposeToi', { page: resume })
+      : t('sessionPagesLuesTermine', { count: target });
     const dialog = $('dialog-session');
     dialog.returnValue = '';
     dialog.showModal();
@@ -2120,7 +2772,7 @@ function updateSessionUi() {
   if (app.session) {
     progress.hidden = false;
     cancel.hidden = false;
-    progress.textContent = `Session : ${app.session.done}/${app.session.target}`;
+    progress.textContent = t('session', { done: app.session.done, target: app.session.target });
   } else {
     progress.hidden = true;
     cancel.hidden = true;
@@ -2139,8 +2791,7 @@ function updateRevisionUi() {
   bar.hidden = !active;
   if (active) {
     $('revision-label').textContent =
-      `🔖 Révision : page ${app.revision.index + 1} sur ${app.revision.total}`
-      + ` (page ${app.revision.queue[app.revision.index]} du document)`;
+      t('revisionPageSurPageDuDocument', { index: app.revision.index + 1, total: app.revision.total, page: app.revision.queue[app.revision.index] });
   }
 }
 
@@ -2161,9 +2812,8 @@ async function startRevision(pages) {
   showView('reader');
   await goToPage(pages[0]);
   updateReaderUi();
-  toast(`Révision : ${pages.length} page${pages.length > 1 ? 's' : ''} à relire, `
-    + 'les unes après les autres. Marque chaque page comme lue pour passer à la suivante.'
-    + (hadSession ? ' Petite session arrêtée.' : ''), 5500);
+  toast(t('revisionPagesARelire', { count: pages.length })
+    + (hadSession ? t('petiteSessionArretee') : ''), 5500);
 }
 
 async function quitRevision() {
@@ -2173,22 +2823,22 @@ async function quitRevision() {
   if (resume && resume !== app.currentPage) await goToPage(resume);
   updateReaderUi();
   toast(resume
-    ? `Révision arrêtée. Tu reprends ta lecture normale à la page ${resume}.`
-    : 'Révision arrêtée. Toutes les pages sont lues. Bravo !', 4500);
+    ? t('revisionArreteeTuReprendsTaLectureNormale', { page: resume })
+    : t('revisionArreteeToutesLesPagesSontLues'), 4500);
 }
 
 function showRevisionSummary(done, total) {
   const resume = firstUnreadPage(app.doc.numPages, app.states);
   const remaining = countStates(app.states).reread;
-  $('session-title').textContent = 'Révision terminée 🎉';
+  $('session-title').textContent = t('revisionTerminee');
   $('session-summary-text').textContent =
-    `${done} page${done > 1 ? 's' : ''} relue${done > 1 ? 's' : ''} sur ${total}. `
+    t('revisionPagesRelues', { count: done, total })
     + (remaining
-      ? `Il reste ${remaining} page${remaining > 1 ? 's' : ''} « à relire » dans ce document. `
-      : 'Il ne reste aucune page « à relire ». ')
+      ? t('revisionResteARelire', { count: remaining })
+      : t('ilNeResteAucunePageARelire'))
     + (resume
-      ? `Tu reprendras ta lecture normale à la page ${resume}.`
-      : 'Et le livre est terminé. Bravo !');
+      ? t('tuReprendrasTaLectureNormaleALa', { page: resume })
+      : t('etLeLivreEstTermineBravo'));
   const dialog = $('dialog-session');
   dialog.returnValue = '';
   dialog.showModal();
@@ -2213,7 +2863,7 @@ async function startSession(requested) {
   if (app.session && (app.session.requested || app.session.target) === requested) {
     app.session = null;
     updateSessionUi();
-    toast('Session arrêtée. Ta progression est gardée.');
+    toast(t('sessionArreteeTaProgressionEstGardee'));
     return;
   }
   const { read, reread } = countStates(app.states);
@@ -2223,13 +2873,12 @@ async function startSession(requested) {
   if (remaining <= 0) {
     app.session = null;
     updateSessionUi();
-    toast('Livre terminé 🎉 Toutes les pages sont lues. '
-      + 'Marque une page « Marquer à relire » si tu veux la revoir.', 5500);
+    toast(t('livreTermineToast'), 5500);
     return;
   }
 
   const target = Math.min(requested, remaining);
-  const revisionNote = hadRevision ? ' Révision arrêtée.' : '';
+  const revisionNote = hadRevision ? t('revisionArretee') : '';
   app.session = { target, done: 0, requested };
   updateSessionUi();
   const resume = firstUnreadPage(app.doc.numPages, app.states);
@@ -2238,13 +2887,12 @@ async function startSession(requested) {
   }
 
   if (unread === 0 && reread > 0) {
-    toast(`Session de relecture : ${target} page${target > 1 ? 's' : ''} `
-      + `« à relire ». Bonne relecture !`, 5000);
+    toast(t('sessionRelecturePages', { count: target }), 5000);
   } else if (target < requested) {
-    toast(`Il ne reste que ${remaining} page${remaining > 1 ? 's' : ''} : `
-      + `session de ${target} page${target > 1 ? 's' : ''}. Bonne lecture !` + revisionNote, 5000);
+    toast(t('sessionRestePages', { count: remaining })
+      + t('sessionDePages', { count: target }) + revisionNote, 5000);
   } else {
-    toast(`Petite session de ${target} page${target > 1 ? 's' : ''}. Bonne lecture !` + revisionNote);
+    toast(t('petiteSessionPages', { count: target }) + revisionNote);
   }
 }
 
@@ -2270,8 +2918,7 @@ function markRangeDialog() {
       await dbPutStatesRange(app.doc.id, start, end, state);
     } catch (err) {
       console.error(err);
-      toast('Impossible d\'enregistrer la plage : le stockage de l\'appareil '
-        + 'est peut-être plein. Ta progression précédente est intacte.', 6000);
+      toast(t('impossibleDEnregistrerLaPlageLeStockage'), 6000);
       return;
     }
     for (let page = start; page <= end; page += 1) {
@@ -2283,18 +2930,18 @@ function markRangeDialog() {
     if (nowComplete) {
       if (app.session) { app.session = null; updateSessionUi(); }
       stopRevision();
-      toast('Livre terminé 🎉 Toutes les pages sont lues. Bravo !', 5000);
+      toast(t('livreTermineToutesLesPagesSontLues'), 5000);
     } else if (app.session || app.revision) {
       app.session = null;
       updateSessionUi();
       stopRevision();
       toast(start === end
-        ? `Page ${start} ${state ? 'marquée comme lue' : 'démarquée'}. Session et révision arrêtées (plage modifiée).`
-        : `Pages ${start} à ${end} ${state ? 'marquées comme lues' : 'démarquées'}. Session et révision arrêtées (plage modifiée).`, 6000);
+        ? t(state ? 'pageMarqueeLueArret' : 'pageDemarqueeArret', { page: start })
+        : t(state ? 'pagesMarqueesLuesArret' : 'pagesDemarqueesArret', { start, end }), 6000);
     } else {
       toast(start === end
-        ? `Page ${start} ${state ? 'marquée comme lue' : 'démarquée'}.`
-        : `Pages ${start} à ${end} ${state ? 'marquées comme lues' : 'démarquées'}.`);
+        ? t(state ? 'pageMarqueeLue' : 'pageDemarquee', { page: start })
+        : t(state ? 'pagesMarqueesLues' : 'pagesDemarquees', { start, end }));
     }
     updateReaderUi();
   };
@@ -2312,7 +2959,7 @@ function renderMap() {
   $('count-unread').textContent = Math.max(0, app.doc.numPages - read - reread);
   $('count-bookmarks').textContent = app.bookmarks.size;
   const resume = firstUnreadPage(app.doc.numPages, app.states);
-  $('btn-map-resume').textContent = resume ? `Reprendre · page ${resume}` : '↺ Relire depuis le début';
+  $('btn-map-resume').textContent = resume ? t('reprendrePage', { page: resume }) : t('relireDepuisLeDebut');
   $('btn-map-resume').disabled = false;
 
   const container = $('map-groups');
@@ -2321,7 +2968,7 @@ function renderMap() {
   for (let start = 1; start <= app.doc.numPages; start += GROUP) {
     const end = Math.min(start + GROUP - 1, app.doc.numPages);
     const heading = document.createElement('h3');
-    heading.textContent = start === end ? `Page ${start}` : `Pages ${start} – ${end}`;
+    heading.textContent = start === end ? t('pageNumero', { start: start }) : t('pages', { start: start, end: end });
     container.appendChild(heading);
 
     const grid = document.createElement('div');
@@ -2337,8 +2984,8 @@ function renderMap() {
       cell.textContent = page;
       if (page === app.currentPage) cell.setAttribute('aria-current', 'page');
       cell.setAttribute('aria-label',
-        `Page ${page}, ${pageStatusLabel(state).replace(/^[✓🔖] /, '')}`
-        + (bookmarkName ? `, signet ${bookmarkName}` : ''));
+        t('pageEtatAria', { page: page, pageStatusLabel: pageStatusLabel(state).replace(/^[✓🔖] /, '') })
+        + (bookmarkName ? t('signet', { bookmarkName: bookmarkName }) : ''));
       cell.addEventListener('click', async () => {
         showView('reader');
         await goToPage(page);
@@ -2411,7 +3058,7 @@ function renderReferenceItems(items, emptyText) {
     const excerptText = item.excerpt
       ? ` ${item.excerpt.before}${item.excerpt.match}${item.excerpt.after}` : '';
     button.setAttribute('aria-label',
-      `${item.title}, aller à la page ${item.page}.${excerptText}`.slice(0, 400));
+      t('allerALaPage', { title: item.title, page: item.page, excerptText: excerptText }).slice(0, 400));
     button.addEventListener('click', async () => {
       $('dialog-reference').close();
       exitFullscreen();
@@ -2436,7 +3083,7 @@ function renderReferenceItems(items, emptyText) {
 function renderBookmarksList() {
   const all = [...app.bookmarks.entries()]
     .sort((a, b) => a[0] - b[0])
-    .map(([page, name]) => ({ title: name, meta: `page ${page}`, page }));
+    .map(([page, name]) => ({ title: name, meta: t('pageMeta', { page }), page }));
   const query = $('bookmark-filter-input').value.trim();
   const terms = normalizeForSearch(query).text.split(' ').filter(Boolean);
   const items = terms.length
@@ -2449,22 +3096,20 @@ function renderBookmarksList() {
   if (!all.length) {
     $('reference-status').textContent = '';
     renderReferenceItems([],
-      'Aucun signet pour l\'instant. Ouvre une page importante, puis utilise « 📌 Ajouter un signet » pour la retrouver en un geste.');
+      t('aucunSignetPourLInstantOuvreUne'));
     return;
   }
   $('reference-status').textContent = terms.length
-    ? `${items.length} signet${items.length > 1 ? 's' : ''} sur ${all.length} `
-      + `correspond${items.length > 1 ? 'ent' : ''} à « ${query} ».`
-    : `${all.length} signet${all.length > 1 ? 's' : ''} dans ce document.`;
+    ? t('signetsCorrespondent', { count: items.length, total: all.length, query })
+    : t('signetsDansDocument', { count: all.length });
   renderReferenceItems(items,
-    `Aucun signet ne correspond à « ${query} ». Essaie un autre mot-clé, `
-    + 'ou efface la recherche pour voir tous les signets.');
+    t('aucunSignetNeCorrespondAEssaieUn', { query: query }));
 }
 
 function openBookmarksList() {
   if (!app.doc) return;
   $('bookmark-filter-input').value = '';
-  openReferenceDialog('📌 Signets', { bookmarkMode: true });
+  openReferenceDialog(t('signets'), { bookmarkMode: true });
   renderBookmarksList();
   // Avec beaucoup de signets, le champ est l'outil principal :
   // focus direct. Avec quelques signets, ne pas ouvrir le clavier :
@@ -2479,27 +3124,27 @@ function openBookmarksList() {
 
 function openRereadList() {
   if (!app.doc) return;
-  openReferenceDialog('🔖 Pages à relire');
+  openReferenceDialog(t('pagesARelire'));
   const items = [...app.states.entries()]
     .filter(([, state]) => state === 'reread')
     .sort((a, b) => a[0] - b[0])
     .map(([page]) => {
       const bookmark = app.bookmarks.get(page);
       return {
-        title: bookmark ? `📌 ${bookmark}` : `Page ${page}`,
-        meta: bookmark ? `page ${page} · à relire` : 'à relire',
+        title: bookmark ? `📌 ${bookmark}` : t('page', { page: page }),
+        meta: bookmark ? t('pageARelire', { page: page }) : t('aRelireMeta'),
         page,
       };
     });
   $('reference-status').textContent = items.length
-    ? `${items.length} page${items.length > 1 ? 's' : ''} à relire.`
+    ? t('pagesARelireCount', { count: items.length })
     : '';
   const rereadBtn = $('btn-reference-reread');
   rereadBtn.hidden = !items.length;
   rereadBtn.textContent = items.length > 1
-    ? '🔖 Relire ces pages' : '🔖 Relire cette page';
+    ? t('relireCesPages') : t('relireCettePage');
   renderReferenceItems(items,
-    'Aucune page « à relire ». Marque une page avec le bouton « 🔖 Marquer à relire » pour la retrouver ici.');
+    t('aucunePageARelireMarqueUnePage'));
 }
 
 function openBookmarkDialog() {
@@ -2507,8 +3152,8 @@ function openBookmarkDialog() {
   const page = app.currentPage;
   const existing = app.bookmarks.get(page);
   const dialog = $('dialog-bookmark');
-  $('bookmark-dialog-title').textContent = existing ? 'Modifier le signet' : 'Ajouter un signet';
-  $('bookmark-page-label').textContent = `Page ${page} sur ${app.doc.numPages} — ${app.doc.title}`;
+  $('bookmark-dialog-title').textContent = existing ? t('modifierLeSignetTitre') : t('ajouterUnSignetTitre');
+  $('bookmark-page-label').textContent = t('pageSurTitreSignet', { page: page, numPages: app.doc.numPages, title: app.doc.title });
   $('bookmark-name').value = existing || '';
   $('btn-bookmark-delete').hidden = !existing;
   dialog.returnValue = '';
@@ -2517,31 +3162,30 @@ function openBookmarkDialog() {
   dialog.onclose = async () => {
     if (!app.doc) return;
     if (dialog.returnValue === 'save') {
-      const name = $('bookmark-name').value.trim().slice(0, 80) || `Page ${page}`;
+      const name = $('bookmark-name').value.trim().slice(0, 80) || t('page', { page: page });
       try {
         await dbPutBookmark(app.doc.id, page, name);
       } catch (err) {
         console.error(err);
-        toast('Impossible d\'enregistrer le signet : le stockage de l\'appareil '
-          + 'est peut-être plein. Rien n\'a changé.', 6000);
+        toast(t('impossibleDEnregistrerLeSignetLeStockage'), 6000);
         return;
       }
       app.bookmarks.set(page, name);
       updateReaderUi();
       if (!$('view-map').hidden) renderMap();
-      toast(`📌 Signet « ${name} » enregistré à la page ${page}.`);
+      toast(t('signetEnregistreALaPage', { name: name, page: page }));
     } else if (dialog.returnValue === 'delete') {
       try {
         await dbDeleteBookmark(app.doc.id, page);
       } catch (err) {
         console.error(err);
-        toast('Impossible de supprimer le signet. Rien n\'a changé.', 6000);
+        toast(t('impossibleDeSupprimerLeSignetRienN'), 6000);
         return;
       }
       app.bookmarks.delete(page);
       updateReaderUi();
       if (!$('view-map').hidden) renderMap();
-      toast(`Signet de la page ${page} supprimé.`);
+      toast(t('signetDeLaPageSupprime', { page: page }));
     }
   };
 }
@@ -2576,7 +3220,7 @@ async function loadOutline() {
         const page = await resolveOutlinePage(item.dest);
         if (page && page >= 1 && page <= app.doc.numPages) {
           flat.push({
-            title: String(item.title || `Page ${page}`).trim() || `Page ${page}`,
+            title: String(item.title || t('page', { page: page })).trim() || t('page', { page: page }),
             page,
             depth: Math.min(depth, 4),
           });
@@ -2599,26 +3243,25 @@ async function openOutlineList() {
   // Le sommaire PDF se charge en arrière-plan : attendre sa fin
   // pour ne jamais annoncer à tort qu'il n'y en a pas.
   if (app.outlinePromise) {
-    openReferenceDialog('☰ Sommaire du document');
-    $('reference-status').textContent = 'Lecture du sommaire du document…';
+    openReferenceDialog(t('sommaireDuDocument'));
+    $('reference-status').textContent = t('lectureDuSommaireDuDocument');
     try { await app.outlinePromise; } catch { /* déjà journalisé */ }
     if (!app.doc || app.doc.id !== docId) return;
     if (!$('dialog-reference').open) return;
   }
   if (!app.outline.length) {
-    openReferenceDialog('☰ Sommaire du document');
+    openReferenceDialog(t('sommaireDuDocument'));
     renderReferenceItems([],
-      'Ce document ne contient pas de sommaire intégré. '
-      + 'Tes signets peuvent te servir de sommaire personnel.');
+      t('ceDocumentNeContientPasDeSommaire'));
     $('btn-reference-bookmarks').hidden = false;
     return;
   }
-  openReferenceDialog('☰ Sommaire du document');
-  $('reference-status').textContent = `${app.outline.length} entrée${app.outline.length > 1 ? 's' : ''} dans le sommaire du document.`
-    + (app.outline.length >= 500 ? ' 500 premières entrées affichées.' : '');
+  openReferenceDialog(t('sommaireDuDocument'));
+  $('reference-status').textContent = t('entreesSommaire', { count: app.outline.length })
+    + (app.outline.length >= 500 ? t('premieresEntreesAffichees') : '');
   renderReferenceItems(
-    app.outline.map((item) => ({ ...item, meta: `page ${item.page}` })),
-    'Ce document ne contient pas de sommaire intégré.');
+    app.outline.map((item) => ({ ...item, meta: t('pageMeta', { page: item.page }) })),
+    t('pasDeSommaireIntegre'));
 }
 
 /* ---------- Recherche plein texte locale ---------- */
@@ -3121,9 +3764,9 @@ function updateSearchBanner(count) {
   label.textContent = '';
   const query = document.createElement('bdi');
   query.textContent = app.highlight.query;
-  label.append('🔍 « ', query, count > 0
-    ? ` » — ${count} occurrence${count > 1 ? 's' : ''} sur cette page`
-    : ` » — page ${app.highlight.page} (surlignage indisponible sur cette page)`);
+  label.append(t('searchBannerBefore'), query, count > 0
+    ? t('searchBannerOccurrences', { count })
+    : t('pageSurlignageIndisponibleSurCettePage', { page: app.highlight.page }));
 }
 
 async function drawSearchHighlights(page, cssScale, token) {
@@ -3159,12 +3802,13 @@ async function drawSearchHighlights(page, cssScale, token) {
   app.highlight.count = occurrences.length;
   updateSearchBanner(occurrences.length);
   const canvas = $('page-canvas');
-  const baseLabel = (canvas.getAttribute('aria-label') || '')
-    .replace(/, recherche «[^»]*», \d+ occurrences? surlignées?$/, '');
+  const baseLabel = canvas.dataset.baseLabel
+    || (canvas.getAttribute('aria-label') || '')
+      .replace(/, recherche «[^»]*», \d+ occurrences? surlignées?$/, '');
   if (occurrences.length) {
     canvas.setAttribute('aria-label',
-      `${baseLabel}, recherche « ${app.highlight.query} », `
-      + `${occurrences.length} occurrence${occurrences.length > 1 ? 's' : ''} surlignée${occurrences.length > 1 ? 's' : ''}`);
+      t('searchAriaOccurrences',
+        { baseLabel, query: app.highlight.query, count: occurrences.length }));
   }
   if (app.highlight.scrollPending && occurrences.length
       && occurrences[0].length) {
@@ -3278,7 +3922,7 @@ function updateSearchProgress(index) {
   $('search-progress').setAttribute('aria-valuenow', String(percent));
   $('search-progress-fill').style.width = `${percent}%`;
   $('search-progress-label').textContent =
-    `Lecture du texte pour la recherche : ${index.indexed} page${index.indexed > 1 ? 's' : ''} sur ${app.doc.numPages}…`;
+    t('searchProgressPages', { count: index.indexed, total: app.doc.numPages });
 }
 
 function ensureSearchIndex() {
@@ -3386,8 +4030,8 @@ function searchInIndex(index, query) {
     const contextEnd = Math.min(entry.original.length, end + 90);
     const rawMatch = entry.original.slice(start, end);
     results.push({
-      title: `Page ${page}`,
-      meta: `${count} occurrence${count > 1 ? 's' : ''}`,
+      title: t('page', { page: page }),
+      meta: t('occurrencesMeta', { count }),
       page,
       count,
       excerpt: {
@@ -3410,25 +4054,22 @@ async function runSearch(query) {
     openReferenceDialog('🔍 Rechercher');
     $('reference-status').textContent = '';
     renderReferenceItems([],
-      'Ce livre est composé d\'images de pages : il ne contient pas de '
-      + 'texte recherchable. Les signets, la carte et les pages '
-      + '« à relire » restent disponibles pour retrouver tes endroits importants.');
+      t('ceLivreEstComposeDImagesDe'));
     return;
   }
   openReferenceDialog('🔍 Rechercher', { searchMode: true });
   if (!clean) {
     $('reference-status').textContent =
-      'Écris un mot ou une expression, par exemple « dosage ».';
-    renderReferenceItems([], 'La recherche couvre tout le document, '
-      + 'sans tenir compte des accents ni de la casse.');
+      t('ecrisUnMotOuUneExpressionPar');
+    renderReferenceItems([], t('laRechercheCouvreToutLeDocumentSans'));
     return;
   }
   const index = ensureSearchIndex();
   updateSearchProgress(index);
   if (!index.complete) {
     $('reference-status').textContent =
-      'Lecture du texte en cours… les résultats arrivent dès qu\'elle se termine.';
-    renderReferenceItems([], 'Lecture du texte en cours…');
+      t('lectureDuTexteEnCoursLesResultats');
+    renderReferenceItems([], t('lectureDuTexteEnCours'));
   }
   await index.promise;
   if (!app.doc || index.docId !== app.doc.id) return;
@@ -3437,9 +4078,7 @@ async function runSearch(query) {
   if (index.complete && index.totalChars < 20) {
     $('reference-status').textContent = '';
     renderReferenceItems([],
-      'Ce document ne contient pas de texte '
-      + 'recherchable. Les signets et les pages « à relire » restent '
-      + 'disponibles pour retrouver tes endroits importants.');
+      t('ceDocumentNeContientPasDeTexte'));
     return;
   }
 
@@ -3447,46 +4086,35 @@ async function runSearch(query) {
   const total = results.reduce((sum, r) => sum + r.count, 0);
   if (index.cancelled) {
     $('reference-status').textContent =
-      `Recherche interrompue après ${index.indexed} page${index.indexed > 1 ? 's' : ''} sur ${app.doc.numPages} : `
-      + `résultats partiels pour « ${clean} ». Relance la recherche pour la refaire en entier.`;
+      t('searchInterrupted', { count: index.indexed, total: app.doc.numPages, query: clean });
   } else {
     $('reference-status').textContent = results.length
-      ? `${total} occurrence${total > 1 ? 's' : ''} sur ${results.length} page${results.length > 1 ? 's' : ''} pour « ${clean} ».`
-      : `Aucun résultat pour « ${clean} » dans ce document.`;
+      ? t('searchOccurrences', { count: total })
+        + t('searchOccurrencesSurPages', { count: results.length, query: clean })
+      : t('aucunResultatPourDansCeDocument', { query: clean });
   }
   let emptyMessage =
-    `Aucune page ne contient « ${clean} ». Essaie un mot plus court ou sans accent.`;
+    t('aucunePageNeContientEssaieUnMot', { query: clean });
   if (!results.length && hasArabic(clean)) {
     if (index.complete && index.arabicChars === 0 && index.puaChars > 10) {
-      emptyMessage = 'L\'arabe de ce document n\'est pas du texte que l\'application peut lire : '
-        + 'il semble composé de glyphes spéciaux sans '
-        + 'correspondance Unicode, donc non recherchables. Les signets '
-        + 'et les pages « à relire » restent disponibles.';
+      emptyMessage = t('lArabeDeCeDocumentNEst');
     } else if (index.complete && index.puaChars > 10) {
-      emptyMessage = `Aucune page ne contient « ${clean} », et une `
-        + 'partie de l\'arabe de ce document semble composée de glyphes '
-        + 'sans correspondance Unicode, donc non recherchables. Les '
-        + 'signets et les pages « à relire » restent disponibles.';
+      emptyMessage = t('aucunePageNeContientEtUnePartie', { query: clean });
     } else if (index.complete && index.arabicChars === 0) {
-      emptyMessage = 'Ce document ne contient pas de texte arabe '
-        + 'que l\'application peut lire : son arabe est peut-être en image. La '
-        + 'recherche couvre le reste du texte ; les signets et les '
-        + 'pages « à relire » restent disponibles.';
+      emptyMessage = t('arabeEnImageNonRecherchable');
     } else {
-      emptyMessage = `Aucune page ne contient « ${clean} ». `
-        + 'Les voyelles (harakat) sont déjà ignorées : essaie un mot '
-        + 'plus court, ou une autre forme du mot.';
+      emptyMessage = t('aucunePageNeContientLesVoyellesHarakat', { query: clean });
     }
   }
   renderReferenceItems(
     results.slice(0, 200).map((r) => ({ ...r, highlightQuery: clean })),
     emptyMessage);
   if (results.length > 200) {
-    $('reference-status').textContent += ' 200 premières pages affichées.';
+    $('reference-status').textContent += t('premieresPagesAffichees');
   }
   if (index.failedPages > 0) {
     $('reference-status').textContent +=
-      ` Attention : ${plural(index.failedPages, 'page')} illisible${index.failedPages > 1 ? 's' : ''} n'a pas pu être cherchée.`;
+      t('searchFailedPages', { count: index.failedPages });
   }
 }
 
@@ -3498,9 +4126,8 @@ function openSearch() {
   } else {
     openReferenceDialog('🔍 Rechercher', { searchMode: true });
     $('reference-status').textContent =
-      'Écris un mot ou une expression, par exemple « dosage ».';
-    renderReferenceItems([], 'La recherche couvre tout le document, '
-      + 'sans tenir compte des accents ni de la casse.');
+      t('ecrisUnMotOuUneExpressionPar');
+    renderReferenceItems([], t('laRechercheCouvreToutLeDocumentSans'));
   }
 }
 
@@ -3632,13 +4259,13 @@ function lastBackupProgress() {
 function updateBackupCard(hasProgress, progressCount = null) {
   const el = $('backup-last');
   const completeEl = $('backup-complete-last');
-  const fmt = (ts) => new Date(ts).toLocaleDateString('fr-FR',
-    { day: 'numeric', month: 'long', year: 'numeric' });
+  const fmt = (ts) => new Intl.DateTimeFormat(LOCALE_TAG,
+    { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(ts));
   const completeAt = lastCompleteBackupAt();
   if (completeEl) {
     completeEl.textContent = completeAt
-      ? `✓ Dernière sauvegarde complète : ${fmt(completeAt)}.`
-      : 'Aucune sauvegarde complète exportée pour le moment.';
+      ? t('derniereSauvegardeComplete', { date: fmt(completeAt) })
+      : t('aucuneSauvegardeCompleteExporteePourLeMoment');
   }
   if (!el) return;
   const at = lastBackupAt();
@@ -3647,25 +4274,19 @@ function updateBackupCard(hasProgress, progressCount = null) {
   const effectiveAt = Math.max(at || 0, lastCompleteAllAt() || 0) || null;
   if (!effectiveAt) {
     el.textContent = hasProgress
-      ? '⚠️ Aucune sauvegarde exportée pour le moment : si cet appareil '
-        + 'est perdu ou réinitialisé, ta progression le sera aussi. '
-        + 'Un export prend quelques secondes.'
-      : 'Aucune sauvegarde exportée pour le moment.';
+      ? t('aucuneSauvegardeExporteePourLeMomentSi')
+      : t('aucuneSauvegardeExporteePourLeMoment');
   } else if (hasProgress && Date.now() - effectiveAt > 30 * 24 * 3600 * 1000) {
-    el.textContent = `⚠️ Dernière sauvegarde : ${fmt(effectiveAt)} — elle date de `
-      + 'plus d\'un mois. Pense à en exporter une nouvelle.';
+    el.textContent = t('derniereSauvegardeElleDateDePlusD', { date: fmt(effectiveAt) });
   } else if (hasProgress && progressCount !== null
       && lastBackupProgress() !== null
       && progressCount - lastBackupProgress() >= BACKUP_REMINDER_THRESHOLD) {
     const advanced = progressCount - lastBackupProgress();
-    el.textContent = `💾 Dernière sauvegarde : ${fmt(effectiveAt)}. Ta progression `
-      + `a bien avancé depuis (${advanced} pages marquées ou signets `
-      + 'de plus) : pense à exporter une nouvelle sauvegarde.';
+    el.textContent = t('derniereSauvegardeTaProgressionABienAvance', { date: fmt(effectiveAt), progress: advanced });
   } else if (at) {
-    el.textContent = `✓ Dernière sauvegarde de la progression : ${fmt(at)}.`;
+    el.textContent = t('derniereSauvegardeDeLaProgression', { date: fmt(at) });
   } else {
-    el.textContent = '✓ Ta progression est protégée par ta dernière '
-      + 'sauvegarde complète de tous tes documents.';
+    el.textContent = t('taProgressionEstProtegeeParTaDerniere');
   }
 }
 
@@ -3676,7 +4297,7 @@ async function exportBackup() {
   ]);
   mergeDocMeta(docs, allMeta);
   if (!docs.length) {
-    toast('Ta bibliothèque est vide : rien à sauvegarder pour l\'instant.', 5000);
+    toast(t('taBibliothequeEstVideRienASauvegarder'), 5000);
     return;
   }
   const statesByDoc = new Map();
@@ -3726,8 +4347,8 @@ async function exportBackup() {
   } catch { /* stockage refusé */ }
   updateBackupCard(true, allStates.length + allBookmarks.length);
   toast(missingSha
-    ? `Sauvegarde exportée. Attention : ${plural(missingSha, 'document')} sans empreinte, la restauration se fera par titre.`
-    : 'Sauvegarde exportée. Garde-la précieusement !', missingSha ? 8000 : 4000);
+    ? t('sauvegardeExporteeAttentionSansEmpreinteLaRestau', { pluralText: plural(missingSha, 'document') })
+    : t('sauvegardeExporteeGardeLaPrecieusement'), missingSha ? 8000 : 4000);
 }
 
 
@@ -3825,7 +4446,7 @@ async function buildZip(entries, { onProgress = null, cancel = null } = {}) {
   for (const entry of entries) {
     if (cancel && cancel.cancelled) throw new Error('__cancelled__');
     if (entry.blob.size > 0xFFFFFFFF) {
-      throw new Error(`« ${entry.label || entry.name} » est trop gros pour une sauvegarde complète.`);
+      throw new Error(t('estTropGrosPourUneSauvegardeComplete', { name: entry.label || entry.name }));
     }
     let method = 0;
     let stored = entry.blob;
@@ -3897,7 +4518,7 @@ class CompleteBackupError extends Error {}
 // méthodes connues, tailles bornées (anti-zip-bomb).
 async function readZipDirectory(file) {
   if (file.size < 22) {
-    throw new CompleteBackupError('fichier trop petit pour être une sauvegarde complète');
+    throw new CompleteBackupError(t('fichierTropPetitPourEtreUneSauvegarde'));
   }
   const tailSize = Math.min(file.size, 22 + 65536);
   const tail = new DataView(
@@ -3911,16 +4532,16 @@ async function readZipDirectory(file) {
     }
   }
   if (eocd < 0) {
-    throw new CompleteBackupError('répertoire ZIP introuvable (fichier corrompu ou incomplet)');
+    throw new CompleteBackupError(t('repertoireZipIntrouvableFichierCorrompuOuIncompl'));
   }
   const count = tail.getUint16(eocd + 10, true);
   const centralSize = tail.getUint32(eocd + 12, true);
   const centralOffset = tail.getUint32(eocd + 16, true);
   if (count > ZIP_MAX_ENTRIES) {
-    throw new CompleteBackupError(`trop de fichiers dans la sauvegarde (maximum ${ZIP_MAX_ENTRIES})`);
+    throw new CompleteBackupError(t('tropDeFichiersDansLaSauvegardeMaximum', { ZIP_MAX_ENTRIES: ZIP_MAX_ENTRIES }));
   }
   if (centralOffset + centralSize > file.size) {
-    throw new CompleteBackupError('répertoire ZIP incohérent (fichier corrompu)');
+    throw new CompleteBackupError(t('repertoireZipIncoherentFichierCorrompu'));
   }
   const central = new DataView(
     await file.slice(centralOffset, centralOffset + centralSize).arrayBuffer());
@@ -3932,7 +4553,7 @@ async function readZipDirectory(file) {
   for (let i = 0; i < count; i += 1) {
     if (pos + 46 > central.byteLength
         || central.getUint32(pos, true) !== 0x02014b50) {
-      throw new CompleteBackupError('répertoire ZIP incohérent (fichier corrompu)');
+      throw new CompleteBackupError(t('repertoireZipIncoherentFichierCorrompu'));
     }
     const flags = central.getUint16(pos + 8, true);
     const method = central.getUint16(pos + 10, true);
@@ -3944,43 +4565,43 @@ async function readZipDirectory(file) {
     const commentLen = central.getUint16(pos + 32, true);
     const localOffset = central.getUint32(pos + 42, true);
     if (pos + 46 + nameLen + extraLen + commentLen > central.byteLength) {
-      throw new CompleteBackupError('répertoire ZIP incohérent (fichier corrompu)');
+      throw new CompleteBackupError(t('repertoireZipIncoherentFichierCorrompu'));
     }
     const name = decoder.decode(
       new Uint8Array(central.buffer, central.byteOffset + pos + 46, nameLen));
     pos += 46 + nameLen + extraLen + commentLen;
     if (flags & 0x0001) {
-      throw new CompleteBackupError('sauvegarde protégée par mot de passe non prise en charge');
+      throw new CompleteBackupError(t('sauvegardeProtegeeParMotDePasseNon'));
     }
     if (method !== 0 && method !== 8) {
-      throw new CompleteBackupError('méthode de compression ZIP non prise en charge');
+      throw new CompleteBackupError(t('methodeDeCompressionZipNonPriseEn'));
     }
     if (size === 0xFFFFFFFF || compressed === 0xFFFFFFFF
         || localOffset === 0xFFFFFFFF) {
-      throw new CompleteBackupError('sauvegarde ZIP64 trop grosse non prise en charge');
+      throw new CompleteBackupError(t('sauvegardeZip64TropGrosseNonPriseEn'));
     }
     // Chemins sûrs uniquement : le manifeste et documents/…,
     // jamais de ../ ni de chemin absolu (zip-slip).
     if (name !== 'manifest.json'
         && !/^documents\/[A-Za-z0-9._/-]+$/.test(name)) {
-      throw new CompleteBackupError(`chemin inattendu dans la sauvegarde : ${name.slice(0, 60)}`);
+      throw new CompleteBackupError(t('cheminInattenduDansLaSauvegarde', { path: name.slice(0, 60) }));
     }
     if (name.includes('..') || name.startsWith('/') || name.includes('\\')) {
-      throw new CompleteBackupError('chemin dangereux dans la sauvegarde');
+      throw new CompleteBackupError(t('cheminDangereuxDansLaSauvegarde'));
     }
     if (seen.has(name)) {
-      throw new CompleteBackupError('fichier en double dans la sauvegarde');
+      throw new CompleteBackupError(t('fichierEnDoubleDansLaSauvegarde'));
     }
     seen.add(name);
     if (size > ZIP_MAX_ENTRY_BYTES) {
-      throw new CompleteBackupError('un fichier de la sauvegarde est trop gros');
+      throw new CompleteBackupError(t('unFichierDeLaSauvegardeEstTrop'));
     }
     totalUncompressed += size;
     if (totalUncompressed > ZIP_MAX_TOTAL_BYTES) {
-      throw new CompleteBackupError('sauvegarde trop grosse une fois décompressée (maximum 1 Go)');
+      throw new CompleteBackupError(t('sauvegardeTropGrosseUneFoisDecompresseeMaximum'));
     }
     if (localOffset + 30 > file.size) {
-      throw new CompleteBackupError('répertoire ZIP incohérent (fichier corrompu)');
+      throw new CompleteBackupError(t('repertoireZipIncoherentFichierCorrompu'));
     }
     entries.push({
       name, method, crc, compressed, size, localOffset,
@@ -3996,26 +4617,26 @@ async function extractZipEntry(file, entry, { cancel = null } = {}) {
   const local = new DataView(
     await file.slice(entry.localOffset, entry.localOffset + 30).arrayBuffer());
   if (local.byteLength < 30 || local.getUint32(0, true) !== 0x04034b50) {
-    throw new CompleteBackupError(`en-tête local incohérent pour ${entry.name}`);
+    throw new CompleteBackupError(t('enTeteLocalIncoherentPour', { name: entry.name }));
   }
   const nameLen = local.getUint16(26, true);
   const extraLen = local.getUint16(28, true);
   const dataStart = entry.localOffset + 30 + nameLen + extraLen;
   const dataEnd = dataStart + entry.compressed;
   if (dataEnd > file.size) {
-    throw new CompleteBackupError(`données tronquées pour ${entry.name}`);
+    throw new CompleteBackupError(t('donneesTronqueesPour', { name: entry.name }));
   }
   const raw = file.slice(dataStart, dataEnd);
   let blob;
   if (entry.method === 0) {
     if (entry.compressed !== entry.size) {
-      throw new CompleteBackupError(`taille incohérente pour ${entry.name}`);
+      throw new CompleteBackupError(t('tailleIncoherentePour', { name: entry.name }));
     }
     blob = raw;
   } else {
     if (typeof DecompressionStream !== 'function') {
       throw new CompleteBackupError(
-        'ce navigateur ne sait pas décompresser cette sauvegarde');
+        t('ceNavigateurNeSaitPasDecompresserCette'));
     }
     const stream = raw.stream()
       .pipeThrough(new DecompressionStream('deflate-raw'));
@@ -4030,18 +4651,18 @@ async function extractZipEntry(file, entry, { cancel = null } = {}) {
       if (total > entry.size) {
         try { await reader.cancel(); } catch { /* déjà fermé */ }
         throw new CompleteBackupError(
-          `taille décompressée incohérente pour ${entry.name} (zip-bomb possible)`);
+          t('tailleDecompresseeIncoherentePourZipBombPossible', { name: entry.name }));
       }
       chunks.push(value);
     }
     blob = new Blob(chunks);
   }
   if (blob.size !== entry.size) {
-    throw new CompleteBackupError(`taille incohérente pour ${entry.name}`);
+    throw new CompleteBackupError(t('tailleIncoherentePour', { name: entry.name }));
   }
   const crc = await crc32OfBlob(blob, { cancel });
   if (crc !== entry.crc) {
-    throw new CompleteBackupError(`fichier corrompu dans la sauvegarde : ${entry.name}`);
+    throw new CompleteBackupError(t('fichierCorrompuDansLaSauvegarde', { name: entry.name }));
   }
   return blob;
 }
@@ -4132,7 +4753,7 @@ async function openCompleteExport() {
   const { docs, statesByDoc, bookmarksByDoc, totalProgress } =
     await gatherLibrary();
   if (!docs.length) {
-    toast('Ta bibliothèque est vide : rien à sauvegarder pour l\'instant.', 5000);
+    toast(t('taBibliothequeEstVideRienASauvegarder'), 5000);
     return;
   }
   const sizes = await documentStoredSizes(docs).catch(() => new Map());
@@ -4150,10 +4771,10 @@ async function openCompleteExport() {
     item.className = 'backup-select-item';
     item.innerHTML = `<label class="backup-check">
         <input type="checkbox" data-export-index="${index}" checked
-               aria-label="Inclure ${escapeHtml(doc.title)} dans la sauvegarde complète">
+               aria-label="${t('inclureDansSauvegarde', { title: escapeHtml(doc.title) })}">
         <span><span class="backup-doc-title">${escapeHtml(doc.title)}</span>
-        <span class="backup-doc-meta">${FORMAT_LABELS[docFormat(doc)] || 'Document'} · ${plural(doc.numPages, 'page')} · ${plural(read, 'page')} lue${read > 1 ? 's' : ''} · ${plural(bookmarks, 'signet')}</span>
-        <span class="backup-doc-meta">Poids du document : environ ${formatBytes(sizes.get(doc.id) || 0)}</span></span>
+        <span class="backup-doc-meta">${formatLabel(docFormat(doc))} · ${plural(doc.numPages, 'page')} · ${t('backupMetaPagesLues', { count: read })} · ${plural(bookmarks, 'signet')}</span>
+        <span class="backup-doc-meta">${t('poidsDuDocument', { size: formatBytes(sizes.get(doc.id) || 0) })}</span></span>
       </label>`;
     item.querySelector('input').addEventListener('change', updateCompleteExportTotal);
     list.appendChild(item);
@@ -4181,8 +4802,8 @@ function updateCompleteExportTotal() {
   const total = indexes.reduce(
     (sum, i) => sum + (state.sizes.get(state.docs[i].id) || 0), 0);
   $('backup-export-total').textContent = indexes.length
-    ? `${plural(indexes.length, 'document')} choisi${indexes.length > 1 ? 's' : ''} · Poids de la sauvegarde : environ ${formatBytes(total)}`
-    : 'Aucun document choisi : coche au moins un document.';
+    ? t('documentsChoisisPoids', { count: indexes.length, size: formatBytes(total) })
+    : t('aucunDocumentChoisiCocheAuMoinsUn');
   $('btn-backup-export-create').disabled = !indexes.length || state.creating;
 }
 
@@ -4210,7 +4831,7 @@ async function createCompleteBackup() {
     fill.style.width = `${pct}%`;
     label.textContent = text;
   };
-  setProgress(0, 'Préparation de la sauvegarde complète…');
+  setProgress(0, t('preparationDeLaSauvegardeComplete'));
   try {
     const entries = [];
     const manifestDocs = [];
@@ -4218,13 +4839,13 @@ async function createCompleteBackup() {
       if (cancel.cancelled) throw new Error('__cancelled__');
       const doc = state.docs[indexes[n]];
       const format = docFormat(doc);
-      setProgress(0, `Préparation de la sauvegarde : ${doc.title}…`);
+      setProgress(0, t('preparationDeLaSauvegarde', { title: doc.title }));
       await ensureDocSha(doc);
       const dir = `documents/doc-${n + 1}`;
       const files = [];
       if (format !== 'images') {
         if (!doc.blob) {
-          throw new Error(`« ${doc.title} » est illisible sur cet appareil : sauvegarde annulée.`);
+          throw new Error(t('estIllisibleSurCetAppareilSauvegardeAnnulee', { title: doc.title }));
         }
         const path = `${dir}/source.${SOURCE_EXTENSIONS[format] || 'bin'}`;
         files.push({
@@ -4298,12 +4919,12 @@ async function createCompleteBackup() {
       { type: 'application/json' });
     entries.push({
       name: 'manifest.json', blob: manifestBlob, compress: true,
-      label: 'manifeste de la sauvegarde',
+      label: t('manifesteDeLaSauvegarde'),
     });
     const zip = await buildZip(entries, {
       cancel,
       onProgress: (ratio, entryLabel) => setProgress(ratio,
-        `Préparation de la sauvegarde : ${entryLabel}… ${Math.round(ratio * 100)} %`),
+        t('preparationSauvegardeProgres', { entryLabel: entryLabel, ratio: Math.round(ratio * 100) })),
     });
     if (cancel.cancelled) throw new Error('__cancelled__');
     const url = URL.createObjectURL(zip);
@@ -4329,18 +4950,18 @@ async function createCompleteBackup() {
     $('dialog-backup-export').close();
     await renderLibrary();
     toast(allIncluded
-      ? `Sauvegarde complète exportée (${formatBytes(zip.size)}). Garde-la en lieu sûr !`
-      : `Sauvegarde complète partielle exportée (${formatBytes(zip.size)}). Garde-la en lieu sûr !`,
+      ? t('sauvegardeCompleteExporteeGardeLaEnLieu', { size: formatBytes(zip.size) })
+      : t('sauvegardeCompletePartielleExporteeGardeLaEn', { size: formatBytes(zip.size) }),
     7000);
   } catch (err) {
     $('dialog-backup-export').close();
     if (err && err.message === '__cancelled__') {
-      toast('Création annulée : aucun fichier de sauvegarde créé.', 5000);
+      toast(t('creationAnnuleeAucunFichierDeSauvegardeCree'), 5000);
     } else {
       console.error(err);
       toast(err && err.message
         ? err.message
-        : 'La création de la sauvegarde complète a échoué. Réessaie.', 7000);
+        : t('laCreationDeLaSauvegardeCompleteA'), 7000);
     }
   } finally {
     state.creating = false;
@@ -4356,46 +4977,46 @@ async function parseCompleteBackup(file) {
   const manifestEntry = byPath.get('manifest.json');
   if (!manifestEntry) {
     throw new CompleteBackupError(
-      'ce ZIP ne contient pas de manifeste : ce n\'est pas une sauvegarde complète de Lecture page par page');
+      t('ceZipNeContientPasDeManifeste'));
   }
   if (manifestEntry.size > ZIP_MAX_MANIFEST_BYTES) {
-    throw new CompleteBackupError('manifeste de sauvegarde trop gros');
+    throw new CompleteBackupError(t('manifesteDeSauvegardeTropGros'));
   }
   let manifest;
   try {
     manifest = JSON.parse(await (await extractZipEntry(file, manifestEntry)).text());
   } catch (err) {
     if (err instanceof CompleteBackupError) throw err;
-    throw new CompleteBackupError('manifeste de sauvegarde illisible');
+    throw new CompleteBackupError(t('manifesteDeSauvegardeIllisible'));
   }
   if (!manifest || manifest.app !== 'lecture-page-par-page'
       || manifest.type !== 'complete-backup'
       || !Array.isArray(manifest.documents)) {
     throw new CompleteBackupError(
-      'ce fichier n\'est pas une sauvegarde complète de Lecture page par page');
+      t('ceFichierNEstPasUneSauvegarde'));
   }
   if (Number.isInteger(manifest.version)
       && manifest.version > COMPLETE_BACKUP_VERSION) {
     throw new CompleteBackupError(
-      'cette sauvegarde vient d\'une version plus récente de l\'application. Mets l\'application à jour puis réessaie');
+      t('cetteSauvegardeVientDUneVersionPlus'));
   }
   if (!manifest.documents.length || manifest.documents.length > 2000) {
-    throw new CompleteBackupError('sauvegarde complète sans document exploitable');
+    throw new CompleteBackupError(t('sauvegardeCompleteSansDocumentExploitable'));
   }
   // Structure de chaque document et de ses fichiers, avant tout
   // affichage : chemins présents, tailles confrontées au ZIP.
   for (const saved of manifest.documents) {
     if (!saved || typeof saved.title !== 'string' || !saved.title.trim()
-        || !FORMAT_LABELS[saved.format]
+        || !FORMAT_KEYS[saved.format]
         || !Number.isInteger(saved.numPages) || saved.numPages < 1
         || saved.numPages > (saved.format === 'pdf' ? 100000 : MAX_DERIVED_PAGES)
         || !Array.isArray(saved.files) || !saved.files.length
         || saved.files.length > 2000) {
-      throw new CompleteBackupError('manifeste de sauvegarde incohérent');
+      throw new CompleteBackupError(t('manifesteDeSauvegardeIncoherent'));
     }
     if (!validStatesAndBookmarks(saved, saved.numPages)) {
       throw new CompleteBackupError(
-        `progression incohérente pour « ${saved.title.slice(0, 60)} »`);
+        t('progressionIncoherentePour', { title: saved.title.slice(0, 60) }));
     }
     for (const f of saved.files) {
       const entry = f && byPath.get(f.path);
@@ -4404,7 +5025,7 @@ async function parseCompleteBackup(file) {
           || (f.sha256 !== null && f.sha256 !== undefined
             && !SHA256_RE.test(f.sha256))) {
         throw new CompleteBackupError(
-          `fichiers incohérents pour « ${saved.title.slice(0, 60)} »`);
+          t('fichiersIncoherentsPour', { title: saved.title.slice(0, 60) }));
       }
     }
     const roles = saved.files.map((f) => f.role);
@@ -4412,12 +5033,12 @@ async function parseCompleteBackup(file) {
       if (roles.includes('source') || !roles.includes('derived-pages')
           || !roles.includes('asset')) {
         throw new CompleteBackupError(
-          `fichiers incohérents pour « ${saved.title.slice(0, 60)} »`);
+          t('fichiersIncoherentsPour', { title: saved.title.slice(0, 60) }));
       }
     } else if (roles.filter((r) => r === 'source').length !== 1
         || (saved.format !== 'pdf' && !roles.includes('derived-pages'))) {
       throw new CompleteBackupError(
-        `fichiers incohérents pour « ${saved.title.slice(0, 60)} »`);
+        t('fichiersIncoherentsPour', { title: saved.title.slice(0, 60) }));
     }
   }
   return { manifest, byPath };
@@ -4457,38 +5078,36 @@ async function openCompleteRestore(file, parsed) {
   const exported = parsed.manifest.exportedAt
     ? new Date(parsed.manifest.exportedAt) : null;
   $('backup-restore-intro').textContent =
-    `Sauvegarde complète de ${plural(items.length, 'document')}`
+    t('sauvegardeCompleteDe', { pluralText: plural(items.length, 'document') })
     + (exported && !Number.isNaN(exported.getTime())
-      ? `, créée le ${exported.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}`
+      ? t('creeeLe', { date: new Intl.DateTimeFormat(LOCALE_TAG, { day: 'numeric', month: 'long', year: 'numeric' }).format(exported) })
       : '')
-    + '. Coche les documents à restaurer. Pour un document déjà dans '
-    + 'ta bibliothèque, ta progression actuelle est gardée par défaut : '
-    + 'rien n\'est écrasé sans ton choix.';
+    + t('restoreIntroSuite');
   const list = $('backup-restore-list');
   list.innerHTML = '';
   items.forEach((item, index) => {
     const el = document.createElement('div');
     el.className = 'backup-select-item';
     const status = !item.existing
-      ? 'Nouveau dans ta bibliothèque'
+      ? t('nouveauDansTaBibliotheque')
       : item.compatible
-        ? `Déjà dans ta bibliothèque : ${plural(item.currentRead, 'page')} lue${item.currentRead > 1 ? 's' : ''} ici, ${plural(item.currentBookmarks, 'signet')}`
-        : 'Déjà présent mais édition incompatible (format, pagination ou pages différents) : il ne sera pas touché';
+        ? t('restoreDejaBibliotheque', { count: item.currentRead, bookmarksText: plural(item.currentBookmarks, 'signet') })
+        : t('dejaPresentMaisEditionIncompatibleFormatPaginati');
     el.innerHTML = `<label class="backup-check">
         <input type="checkbox" data-restore-index="${index}" checked
                ${item.existing && !item.compatible ? 'disabled' : ''}
-               aria-label="Restaurer ${escapeHtml(item.saved.title)}">
+               aria-label="${t('restaurerDocument', { title: escapeHtml(item.saved.title) })}">
         <span><span class="backup-doc-title">${escapeHtml(item.saved.title)}</span>
-        <span class="backup-doc-meta">${FORMAT_LABELS[item.saved.format]} · ${plural(item.saved.numPages, 'page')} · ${plural(item.savedRead, 'page')} lue${item.savedRead > 1 ? 's' : ''} dans la sauvegarde · ${plural(item.savedBookmarks, 'signet')}</span>
-        <span class="backup-doc-meta">Poids du document : environ ${formatBytes(item.weight)}</span>
+        <span class="backup-doc-meta">${formatLabel(item.saved.format)} · ${plural(item.saved.numPages, 'page')} · ${t('backupMetaPagesLuesSauvegarde', { count: item.savedRead })} · ${plural(item.savedBookmarks, 'signet')}</span>
+        <span class="backup-doc-meta">${t('poidsDuDocument', { size: formatBytes(item.weight) })}</span>
         <span class="backup-doc-meta">${escapeHtml(status)}</span></span>
       </label>`
       + (item.existing && item.compatible ? `<div class="backup-choice"
-          role="radiogroup" aria-label="Progression pour ${escapeHtml(item.saved.title)}">
+          role="radiogroup" aria-label="${t('progressionPour', { title: escapeHtml(item.saved.title) })}">
           <label><input type="radio" name="restore-choice-${index}" value="keep" checked>
-            Garder ma progression actuelle</label>
+            ${t('garderProgressionActuelle')}</label>
           <label><input type="radio" name="restore-choice-${index}" value="replace">
-            Remplacer par celle de la sauvegarde</label>
+            ${t('remplacerParSauvegarde')}</label>
         </div>` : '');
     list.appendChild(el);
   });
@@ -4506,7 +5125,7 @@ async function openCompleteRestore(file, parsed) {
 // dérivées ré-assainies. Échec = document refusé, rien d'écrit.
 async function prepareRestoredDocument(file, byPath, saved, cancel) {
   const valid = validStatesAndBookmarks(saved, saved.numPages);
-  if (!valid) throw new CompleteBackupError('progression incohérente');
+  if (!valid) throw new CompleteBackupError(t('progressionIncoherente'));
   const extracted = new Map();
   for (const f of saved.files) {
     if (cancel && cancel.cancelled) throw new Error('__cancelled__');
@@ -4515,7 +5134,7 @@ async function prepareRestoredDocument(file, byPath, saved, cancel) {
       const sha = await sha256OfBlob(blob);
       if (sha !== f.sha256) {
         throw new CompleteBackupError(
-          `empreinte incohérente pour un fichier de « ${saved.title} » (sauvegarde corrompue ou modifiée)`);
+          t('empreinteIncoherentePourUnFichierDeSauvegarde', { title: saved.title }));
       }
     }
     extracted.set(f.path, blob);
@@ -4529,21 +5148,21 @@ async function prepareRestoredDocument(file, byPath, saved, cancel) {
     const signature = await fileSignature(
       new File([raw], 'source')).catch(() => 'unknown');
     if (saved.format === 'pdf' && signature !== 'pdf') {
-      throw new CompleteBackupError(`« ${saved.title} » n'est pas un vrai PDF`);
+      throw new CompleteBackupError(t('nEstPasUnVraiPdf', { title: saved.title }));
     }
     if (saved.format === 'docx' && signature !== 'zip') {
-      throw new CompleteBackupError(`« ${saved.title} » n'est pas un vrai document Word`);
+      throw new CompleteBackupError(t('nEstPasUnVraiDocumentWord', { title: saved.title }));
     }
     if ((saved.format === 'txt' || saved.format === 'md')
         && ['pdf', 'zip', 'ole', 'jpeg', 'png', 'webp', 'gif', 'bmp']
           .includes(signature)) {
-      throw new CompleteBackupError(`« ${saved.title} » n'est pas du texte`);
+      throw new CompleteBackupError(t('nEstPasDuTexte', { title: saved.title }));
     }
     if (saved.sha256 && SHA256_RE.test(saved.sha256)) {
       const sha = await sha256OfBlob(raw);
       if (sha && sha !== saved.sha256) {
         throw new CompleteBackupError(
-          `empreinte du document incohérente pour « ${saved.title} »`);
+          t('empreinteDuDocumentIncoherentePour', { title: saved.title }));
       }
     }
   }
@@ -4553,7 +5172,7 @@ async function prepareRestoredDocument(file, byPath, saved, cancel) {
     if (typeof f.assetId !== 'string' || !f.assetId || f.assetId.length > 80
         || assetIds.has(f.assetId) || !ASSET_EXTENSIONS[f.mime]) {
       throw new CompleteBackupError(
-        `images incohérentes pour « ${saved.title} »`);
+        t('imagesIncoherentesPour', { title: saved.title }));
     }
     assetIds.add(f.assetId);
     const raw = extracted.get(f.path);
@@ -4563,7 +5182,7 @@ async function prepareRestoredDocument(file, byPath, saved, cancel) {
       'image/webp': 'webp', 'image/gif': 'gif', 'image/bmp': 'bmp' }[f.mime];
     if (signature !== expected) {
       throw new CompleteBackupError(
-        `une image de « ${saved.title} » est corrompue ou d'un autre format`);
+        t('uneImageDeEstCorrompueOuD', { title: saved.title }));
     }
     assets.push({
       assetId: f.assetId,
@@ -4580,12 +5199,12 @@ async function prepareRestoredDocument(file, byPath, saved, cancel) {
       parsedPages = JSON.parse(await extracted.get(pagesFile.path).text());
     } catch {
       throw new CompleteBackupError(
-        `pages de lecture illisibles pour « ${saved.title} »`);
+        t('pagesDeLectureIllisiblesPour', { title: saved.title }));
     }
     const rawPages = parsedPages && parsedPages.pages;
     if (!Array.isArray(rawPages) || rawPages.length !== saved.numPages) {
       throw new CompleteBackupError(
-        `pages de lecture incohérentes pour « ${saved.title} »`);
+        t('pagesDeLectureIncoherentesPour', { title: saved.title }));
     }
     let totalChars = 0;
     const seenPages = new Set();
@@ -4595,13 +5214,13 @@ async function prepareRestoredDocument(file, byPath, saved, cancel) {
           || typeof page.html !== 'string' || typeof page.text !== 'string'
           || (page.assetId !== undefined && !assetIds.has(page.assetId))) {
         throw new CompleteBackupError(
-          `pages de lecture incohérentes pour « ${saved.title} »`);
+          t('pagesDeLectureIncoherentesPour', { title: saved.title }));
       }
       seenPages.add(page.page);
       totalChars += page.html.length + page.text.length;
       if (totalChars > MAX_DERIVED_CHARS) {
         throw new CompleteBackupError(
-          `pages de lecture trop grosses pour « ${saved.title} »`);
+          t('pagesDeLectureTropGrossesPour', { title: saved.title }));
       }
     }
     // Ré-assainissement systématique : une sauvegarde modifiée à
@@ -4623,7 +5242,7 @@ async function prepareRestoredDocument(file, byPath, saved, cancel) {
         const asset = byAssetId.get(page.assetId);
         if (!asset) {
           throw new CompleteBackupError(
-            `page image manquante pour « ${saved.title} »`);
+            t('pageImageManquantePour', { title: saved.title }));
         }
         hashes.push(await sha256OfBlob(asset.blob));
       }
@@ -4634,7 +5253,7 @@ async function prepareRestoredDocument(file, byPath, saved, cancel) {
           .catch(() => null);
         if (ensemble && ensemble !== saved.sha256) {
           throw new CompleteBackupError(
-            `empreinte d'ensemble incohérente pour « ${saved.title} »`);
+            t('empreinteDEnsembleIncoherentePour', { title: saved.title }));
         }
       }
     }
@@ -4701,7 +5320,7 @@ async function runCompleteRestore() {
     '#backup-restore-list input[type="checkbox"]:checked:not(:disabled)')]
     .map((input) => Number(input.dataset.restoreIndex));
   if (!chosen.length) {
-    toast('Aucun document choisi : coche au moins un document à restaurer.', 5000);
+    toast(t('aucunDocumentChoisiRestauration'), 5000);
     return;
   }
   state.restoring = true;
@@ -4733,7 +5352,7 @@ async function runCompleteRestore() {
       const item = state.items[chosen[n]];
       if (cancel.cancelled) { summary.cancelled = true; break; }
       setProgress(n / chosen.length,
-        `Vérification de la sauvegarde : ${item.saved.title}…`);
+        t('verificationDeLaSauvegarde', { title: item.saved.title }));
       if (item.existing) {
         const choice = document.querySelector(
           `input[name="restore-choice-${chosen[n]}"]:checked`);
@@ -4756,7 +5375,7 @@ async function runCompleteRestore() {
         summary.refused.push({
           title: item.saved.title,
           reason: err instanceof CompleteBackupError
-            ? err.message : 'document illisible dans la sauvegarde',
+            ? err.message : t('documentIllisibleDansLaSauvegarde'),
         });
       }
     }
@@ -4772,10 +5391,7 @@ async function runCompleteRestore() {
           && Number.isFinite(estimate.usage)
           && newBytes > (estimate.quota - estimate.usage) * 0.95) {
         throw new CompleteBackupError(
-          `pas assez de place sur cet appareil pour restaurer ces documents `
-          + `(environ ${formatBytes(newBytes)} nécessaires). `
-          + 'Libère de l\'espace puis réimporte la sauvegarde : '
-          + 'rien n\'a été commencé.');
+          t('pasAssezDePlaceSurCetAppareil', { size: formatBytes(newBytes) }));
       }
     }
     // 3) Écritures, atomiques par document.
@@ -4784,7 +5400,7 @@ async function runCompleteRestore() {
       const [, plan] = toWrite[n];
       if (cancel.cancelled) { summary.cancelled = true; break; }
       setProgress((n + 1) / Math.max(1, toWrite.length),
-        `Restauration : ${plan.item.saved.title}…`);
+        t('restauration', { title: plan.item.saved.title }));
       try {
         if (plan.kind === 'new') {
           await dbRestoreDocumentBundle(plan.bundle);
@@ -4841,11 +5457,11 @@ async function runCompleteRestore() {
   } catch (err) {
     $('dialog-backup-restore').close();
     if (err instanceof CompleteBackupError) {
-      showBackupResult('Restauration de la sauvegarde complète',
+      showBackupResult(t('restaurationDeLaSauvegardeComplete'),
         `<p>⚠️ ${escapeHtml(err.message)}</p>`);
     } else {
       console.error(err);
-      toast('La restauration a échoué. Ta bibliothèque est intacte.', 7000);
+      toast(t('laRestaurationAEchoueTaBibliothequeEst'), 7000);
     }
     state.restoring = false;
     state.cancel = null;
@@ -4858,49 +5474,46 @@ async function runCompleteRestore() {
   app.storageSizes = null; // les poids par document ont changé
   await renderLibrary();
   const lines = [];
-  const docLine = (r) => `<li><strong>${escapeHtml(r.title)}</strong> — `
-    + `${plural(r.count, 'page')} marquée${r.count > 1 ? 's' : ''}, `
-    + `${plural(r.bookmarks, 'signet')}</li>`;
+  const docLine = (r) => t('restoreDocLine',
+    { title: escapeHtml(r.title), count: r.count, bookmarksText: plural(r.bookmarks, 'signet') });
   if (summary.added.length) {
-    lines.push('<p>✅ Documents restaurés avec leur progression :</p><ul>'
+    lines.push(t('documentsRestauresAvecLeurProgression')
       + summary.added.map(docLine).join('') + '</ul>');
   }
   if (summary.replaced.length) {
-    lines.push('<p>✅ Progression remplacée par celle de la sauvegarde pour :</p><ul>'
+    lines.push(t('progressionRemplaceeParCelleDeLaSauvegarde')
       + summary.replaced.map(docLine).join('') + '</ul>');
   }
   if (summary.kept.length) {
-    lines.push('<p>📚 Déjà dans ta bibliothèque, progression actuelle gardée :</p><ul>'
+    lines.push(t('dejaDansTaBibliothequeProgressionActuelleGardee')
       + summary.kept.map((t) => `<li><strong>${escapeHtml(t)}</strong></li>`).join('')
       + '</ul>');
   }
   if (summary.refused.length) {
-    lines.push('<p>⚠️ Documents refusés (sauvegarde corrompue ou modifiée), '
-      + 'rien n\'a été écrit pour eux :</p><ul>'
+    lines.push(t('documentsRefusesSauvegardeCorrompueOuModifieeRie')
       + summary.refused.map((r) => `<li><strong>${escapeHtml(r.title)}</strong> — ${escapeHtml(r.reason)}</li>`).join('')
       + '</ul>');
   }
   if (summary.failed.length) {
-    lines.push('<p>⚠️ Restauration échouée (stockage peut-être plein), '
-      + 'ces documents sont inchangés. Libère de l\'espace puis réessaie :</p><ul>'
+    lines.push(t('restaurationEchoueeStockagePeutEtrePleinCes')
       + summary.failed.map((f) => `<li><strong>${escapeHtml(f.title)}</strong></li>`).join('')
       + '</ul>');
   }
   if (summary.cancelled) {
-    lines.push('<p>⏹ Restauration annulée.'
+    lines.push(t('restaurationAnnulee')
       + (summary.skipped.length
-        ? ' Documents non restaurés :</p><ul>'
+        ? t('documentsNonRestaures')
           + summary.skipped.map((t) => `<li><strong>${escapeHtml(t)}</strong></li>`).join('')
           + '</ul>'
         : '</p>'));
   }
-  if (!lines.length) lines.push('<p>Aucun document restauré.</p>');
-  showBackupResult('Restauration de la sauvegarde complète', lines.join(''));
+  if (!lines.length) lines.push(t('aucunDocumentRestaure'));
+  showBackupResult(t('restaurationDeLaSauvegardeComplete'), lines.join(''));
 }
 
 async function importCompleteBackup(file) {
   if (file.size > ZIP_MAX_TOTAL_BYTES) {
-    toast('Ce fichier est trop gros pour être une sauvegarde complète (maximum 1 Go).', 7000);
+    toast(t('ceFichierEstTropGrosPourEtre'), 7000);
     return;
   }
   let parsed;
@@ -4908,7 +5521,7 @@ async function importCompleteBackup(file) {
     parsed = await parseCompleteBackup(file);
   } catch (err) {
     if (err instanceof CompleteBackupError) {
-      toast(`Sauvegarde complète invalide : ${err.message}.`, 9000);
+      toast(t('sauvegardeCompleteInvalide', { message: err.message }), 9000);
       return;
     }
     throw err;
@@ -4937,31 +5550,31 @@ async function importBackup(file) {
     return;
   }
   if (file.size > 10 * 1024 * 1024) {
-    toast('Ce fichier est trop gros pour être une sauvegarde (maximum 10 Mo).', 6000);
+    toast(t('fichierTropGrosSauvegarde'), 6000);
     return;
   }
   let backup;
   try {
     backup = JSON.parse(await file.text());
   } catch {
-    toast('Ce fichier n\'est pas une sauvegarde valide (JSON illisible).', 6000);
+    toast(t('sauvegardeJsonIllisible'), 6000);
     return;
   }
   if (!backup || backup.app !== 'lecture-page-par-page'
       || !Array.isArray(backup.documents)) {
-    toast('Ce fichier n\'est pas une sauvegarde de Lecture page par page.', 6000);
+    toast(t('pasUneSauvegardeLecture'), 6000);
     return;
   }
   if (backup.type !== undefined && backup.type !== 'progress-backup') {
-    toast('Ce fichier n\'est pas une sauvegarde de progression.', 6000);
+    toast(t('pasUneSauvegardeProgression'), 6000);
     return;
   }
   if (Number.isInteger(backup.version) && backup.version > 4) {
-    toast('Cette sauvegarde vient d\'une version plus récente de l\'application. Mets l\'application à jour puis réessaie.', 7000);
+    toast(t('sauvegardeVersionPlusRecente'), 7000);
     return;
   }
   if (backup.documents.length > 2000) {
-    toast('Cette sauvegarde contient trop de documents pour être importée.', 6000);
+    toast(t('cetteSauvegardeContientTropDeDocumentsPour'), 6000);
     return;
   }
 
@@ -5084,45 +5697,38 @@ async function importBackup(file) {
 
   let html = '';
   if (restored.length) {
-    html += '<p>✅ Progression restaurée pour :</p><ul>'
-      + restored.map((r) => `<li><strong>${escapeHtml(r.title)}</strong> — ${r.count} page${r.count > 1 ? 's' : ''} marquée${r.count > 1 ? 's' : ''}`
-        + (r.bookmarks === null ? '' : `, ${r.bookmarks} signet${r.bookmarks > 1 ? 's' : ''}`)
+    html += t('progressionRestaureePour')
+      + restored.map((r) => t('restoreProgressLine', { title: escapeHtml(r.title), count: r.count })
+        + (r.bookmarks === null ? '' : t('restoreProgressSignets', { count: r.bookmarks }))
         + '</li>').join('')
       + '</ul>';
   }
   if (failed.length) {
-    html += '<p>⚠️ La restauration a échoué pour ces documents '
-      + '(stockage peut-être plein) — leur progression actuelle est '
-      + 'restée intacte. Libère de l\'espace puis réimporte la sauvegarde :</p><ul>'
+    html += t('laRestaurationAEchouePourCesDocuments')
       + failed.map((f) => `<li><strong>${escapeHtml(f.title)}</strong></li>`).join('')
       + '</ul>';
   }
   if (missing.length) {
-    html += '<p>📚 Ces documents de la sauvegarde ne sont pas encore dans ta bibliothèque'
-      + ' (ou pas dans une édition compatible : format, pagination ou nombre de pages différents). '
-      + 'Importe d\'abord le document exact, puis réimporte la sauvegarde :</p><ul>'
+    html += t('cesDocumentsDeLaSauvegardeNeSont')
       + missing.map((m) => `<li><strong>${escapeHtml(m.title)}</strong> (${plural(m.numPages, 'page')})</li>`).join('')
       + '</ul>';
   }
   if (ambiguous.length) {
-    html += '<p>❓ Sauvegarde ancienne sans empreinte, et plusieurs livres portent '
-      + 'le même titre et le même nombre de pages : impossible de savoir lequel '
-      + 'restaurer sans risquer de se tromper. Renomme temporairement les autres '
-      + 'exemplaires, puis réimporte la sauvegarde :</p><ul>'
-      + ambiguous.map((m) => `<li><strong>${escapeHtml(m.title)}</strong> (${m.numPages} pages)</li>`).join('')
+    html += t('sauvegardeAncienneSansEmpreinteEtPlusieursLivres')
+      + ambiguous.map((m) => t('restoreAmbiguousLine', { title: escapeHtml(m.title), count: m.numPages })).join('')
       + '</ul>';
   }
   if (!restored.length && !missing.length && !failed.length && !ambiguous.length) {
-    html = '<p>La sauvegarde ne contenait aucun document exploitable.</p>';
+    html = t('laSauvegardeNeContenaitAucunDocumentExploitable');
   }
-  showBackupResult('Import de la sauvegarde', html);
+  showBackupResult(t('importDeLaSauvegarde'), html);
 }
 
 async function shareApp() {
   const url = window.location.href.split('#')[0];
   const data = {
-    title: 'Lecture page par page',
-    text: 'Un gros livre, une page à la fois : PDF, Word, texte, Markdown ou pages photographiées — marque tes pages lues et reprends toujours au bon endroit. Gratuit, sans compte, hors ligne.',
+    title: t('lecturePageParPage'),
+    text: t('unGrosLivreUnePageALa'),
     url,
   };
   if (navigator.share) {
@@ -5135,9 +5741,9 @@ async function shareApp() {
   }
   try {
     await navigator.clipboard.writeText(url);
-    toast('Lien copié : partage-le à qui tu veux !');
+    toast(t('lienCopiePartageLeAQuiTu'));
   } catch {
-    toast(`Copie ce lien : ${url}`, 8000);
+    toast(t('copieCeLien', { url: url }), 8000);
   }
 }
 
@@ -5156,7 +5762,7 @@ window.addEventListener('appinstalled', () => {
   app.deferredInstall = null;
   $('btn-install').hidden = true;
   $('install-help').hidden = true;
-  toast('Application installée. Bonne lecture !');
+  toast(t('applicationInstalleeBonneLecture'));
 });
 
 function initInstallUi() {
@@ -5170,19 +5776,11 @@ function initInstallUi() {
   const isChromeAndroid = isAndroid && /Chrome\//.test(ua) && !/EdgA|SamsungBrowser/.test(ua);
   const text = $('install-help-text');
   if (isIos) {
-    text.innerHTML = 'Dans Safari, touche le bouton <strong>Partager</strong> '
-      + 'puis <strong>« Sur l\'écran d\'accueil »</strong>. '
-      + 'Ensuite, l\'application fonctionne même sans connexion.';
+    text.innerHTML = t('installHelpIos');
   } else if (isAndroid && !isChromeAndroid) {
-    text.innerHTML = 'Pour installer l\'application, ouvre cette adresse dans '
-      + '<strong>Chrome</strong>, puis menu <strong>⋮ → Installer l\'application</strong>. '
-      + 'Ensuite, elle fonctionne même sans connexion.';
+    text.innerHTML = t('installHelpAndroidAutre');
   } else if (!isAndroid) {
-    text.innerHTML = 'Dans Chrome ou Edge, clique sur l\'icône '
-      + '<strong>« Installer »</strong> dans la barre d\'adresse, ou menu '
-      + '<strong>⋮ → Installer Lecture page par page</strong>. '
-      + 'Sur ton téléphone, ouvre cette même adresse dans Chrome (Android) '
-      + 'ou Safari (iPhone).';
+    text.innerHTML = t('installHelpDesktop');
   }
   let dismissed = false;
   try { dismissed = localStorage.getItem('lppp-install-help-dismissed') === '1'; } catch { /* ignore */ }
@@ -5220,13 +5818,13 @@ function bindEvents() {
   $('btn-export-backup').addEventListener('click', () => {
     exportBackup().catch((err) => {
       console.error(err);
-      toast('L\'export a échoué. Réessaie.', 5000);
+      toast(t('lExportAEchoueReessaie'), 5000);
     });
   });
   $('btn-export-complete').addEventListener('click', () => {
     openCompleteExport().catch((err) => {
       console.error(err);
-      toast('Impossible de préparer la sauvegarde complète. Réessaie.', 6000);
+      toast(t('impossibleDePreparerLaSauvegardeCompleteReessaie'), 6000);
     });
   });
   $('btn-backup-export-create').addEventListener('click', () => {
@@ -5269,7 +5867,7 @@ function bindEvents() {
     if (file) {
       await importBackup(file).catch((err) => {
         console.error(err);
-        toast('L\'import de la sauvegarde a échoué. Réessaie, ou vérifie le fichier.', 6000);
+        toast(t('lImportDeLaSauvegardeAEchoue'), 6000);
       });
     }
   });
@@ -5321,7 +5919,7 @@ function bindEvents() {
   $('btn-session-cancel').addEventListener('click', () => {
     app.session = null;
     updateSessionUi();
-    toast('Session arrêtée. Ta progression est gardée.');
+    toast(t('sessionArreteeTaProgressionEstGardee'));
   });
 
   $('btn-prev').addEventListener('click', () => goToPage(app.currentPage - 1).catch(reportUnexpected));
@@ -5333,7 +5931,7 @@ function bindEvents() {
     event.preventDefault();
     const page = Math.round(Number($('goto-input').value));
     if (page >= 1 && app.doc) goToPage(Math.min(page, app.doc.numPages)).catch(reportUnexpected);
-    else toast('Écris un numéro de page valide.', 4000);
+    else toast(t('ecrisUnNumeroDePageValide'), 4000);
     $('goto-input').blur();
   });
 
@@ -5405,7 +6003,7 @@ function bindEvents() {
     pinch.targetZoom = clampZoom(pinch.startZoom * (geo.dist / pinch.startDist));
     $('page-wrap').style.transform =
       `scale(${pinch.targetZoom / pinch.startZoom})`;
-    $('zoom-label').textContent = `${Math.round(pinch.targetZoom * 100)} %`;
+    $('zoom-label').textContent = t('zoomPercent', { percent: Math.round(pinch.targetZoom * 100) });
   });
   const endPinchPointer = (event) => {
     if (!touchPointers.has(event.pointerId)) return;
@@ -5446,17 +6044,17 @@ function bindEvents() {
     const page = app.currentPage;
     if (await setPageState(page, null)) {
       if (app.session) { app.session = null; updateSessionUi(); }
-      toast(`Page ${page} démarquée.`);
+      toast(t('pageDemarquee', { page: page }));
     }
   });
   $('btn-reread').addEventListener('click', async () => {
     const page = app.currentPage;
     if (app.states.get(page) === 'reread') {
-      toast(`Page ${page} déjà « à relire ».`);
+      toast(t('pageDejaARelire', { page: page }));
       return;
     }
     if (await setPageState(page, 'reread')) {
-      toast(`Page ${page} mise « à relire ».`);
+      toast(t('pageMiseARelire', { page: page }));
     }
   });
   $('btn-range').addEventListener('click', markRangeDialog);
@@ -5499,7 +6097,7 @@ function bindEvents() {
   $('btn-search-cancel').addEventListener('click', () => {
     cancelSearchIndex();
     $('reference-status').textContent =
-      'Recherche interrompue. Relance-la quand tu veux la refaire en entier.';
+      t('rechercheInterrompueRelanceLaQuandTuVeux');
   });
 
   $('btn-fullscreen').addEventListener('click', enterFullscreen);
@@ -5555,6 +6153,7 @@ function bindEvents() {
    ============================================================ */
 
 async function init() {
+  applyI18n();
   $('app-version').textContent = APP_VERSION;
   initTheme();
   bindEvents();
@@ -5563,7 +6162,7 @@ async function init() {
     $('image-page').hidden = true;
     const article = $('derived-page');
     article.hidden = false;
-    article.innerHTML = '<p dir="auto">Cette page image est illisible.</p>';
+    article.innerHTML = t('cettePageImageEstIllisible');
   });
   initInstallUi();
   await renderLibrary();
@@ -5595,12 +6194,12 @@ async function init() {
     const persisted = await navigator.storage.persist().catch(() => false);
     if (persisted) {
       $('storage-note').textContent =
-        'Tes documents, ta progression et tes signets sont gardés durablement sur cet appareil.';
+        t('tesDocumentsTaProgressionEtTesSignets');
     }
   }
 }
 
 init().catch((err) => {
   console.error(err);
-  toast('Un problème est survenu au démarrage.', 6000);
+  toast(t('unProblemeEstSurvenuAuDemarrage'), 6000);
 });

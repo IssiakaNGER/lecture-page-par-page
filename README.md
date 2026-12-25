@@ -52,6 +52,16 @@ la marques comme **lue**, et l'application te ramène toujours à la
 - **Hors ligne complet** après la première visite, **aucun compte**,
   aucune publicité, aucun suivi.
 
+## Textes en dictionnaire v1.6.3
+
+- **Extraction invisible** : tous les textes de l'interface
+  (bibliothèque, lecteur, carte, dialogues, avis, erreurs) vivent
+  maintenant dans un dictionnaire français unique, avec un contrôle
+  automatique de parité des clés avant chaque déploiement. Aucun
+  changement visible : mêmes libellés, mot pour mot. C'est la
+  préparation de l'anglais, qui arrivera comme une étape séparée
+  avec un choix de langue explicite.
+
 ## Avis empilés v1.6.2
 
 - **Toast et avis de mise à jour** : les deux avis du bas de

@@ -4,19 +4,19 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#075e54">
-  <meta name="description" content="Lis tes gros livres page par page — PDF, Word, texte, Markdown, pages photographiées — marque chaque page comme lue, pose des signets nommés et recherche dans le document. Gratuit, sans compte, hors ligne : tout reste sur ton appareil.">
-  <title>Lecture page par page — un gros livre, une page à la fois</title>
+  <meta name="description" data-i18n-content="metaDescription" content="Lis tes gros livres page par page — PDF, Word, texte, Markdown, pages photographiées — marque chaque page comme lue, pose des signets nommés et recherche dans le document. Gratuit, sans compte, hors ligne : tout reste sur ton appareil.">
+  <title data-i18n="pageTitle">Lecture page par page — un gros livre, une page à la fois</title>
   <link rel="canonical" href="https://issiakanger.github.io/lecture-page-par-page/">
   <meta property="og:type" content="website">
-  <meta property="og:site_name" content="Lecture page par page">
-  <meta property="og:title" content="Lecture page par page — un gros livre, une page à la fois">
-  <meta property="og:description" content="Ajoute un gros document (PDF, Word, texte, Markdown, images de pages), lis une page à la fois, marque-la comme lue et reprends toujours au bon endroit. Gratuit, sans compte, hors ligne.">
+  <meta property="og:site_name" data-i18n-content="lecturePageParPage" content="Lecture page par page">
+  <meta property="og:title" data-i18n-content="pageTitle" content="Lecture page par page — un gros livre, une page à la fois">
+  <meta property="og:description" data-i18n-content="ogDescription" content="Ajoute un gros document (PDF, Word, texte, Markdown, images de pages), lis une page à la fois, marque-la comme lue et reprends toujours au bon endroit. Gratuit, sans compte, hors ligne.">
   <meta property="og:url" content="https://issiakanger.github.io/lecture-page-par-page/">
   <meta property="og:image" content="https://issiakanger.github.io/lecture-page-par-page/icons/icon-512.png">
-  <meta property="og:locale" content="fr_FR">
+  <meta property="og:locale" data-i18n-content="ogLocale" content="fr_FR">
   <meta name="twitter:card" content="summary">
-  <meta name="twitter:title" content="Lecture page par page">
-  <meta name="twitter:description" content="Un gros livre, une page à la fois. Marque, reprends, avance — hors ligne et sans compte.">
+  <meta name="twitter:title" data-i18n-content="lecturePageParPage" content="Lecture page par page">
+  <meta name="twitter:description" data-i18n-content="twitterDescription" content="Un gros livre, une page à la fois. Marque, reprends, avance — hors ligne et sans compte.">
   <meta name="twitter:image" content="https://issiakanger.github.io/lecture-page-par-page/icons/icon-512.png">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/favicon.ico" sizes="16x16 32x32 48x48 64x64">
@@ -48,85 +48,85 @@
       <div class="app-title">
         <img src="icons/icon-192.png" alt="" width="44" height="44">
         <div>
-          <h1 id="library-title" tabindex="-1">Lecture page par page</h1>
-          <p>Un gros livre, une page à la fois.</p>
+          <h1 id="library-title" tabindex="-1" data-i18n="lecturePageParPage">Lecture page par page</h1>
+          <p data-i18n="tagline">Un gros livre, une page à la fois.</p>
         </div>
       </div>
-      <button id="btn-install" class="btn btn-gold" hidden>Installer l'application</button>
+      <button id="btn-install" class="btn btn-gold" hidden data-i18n="installerApplication">Installer l'application</button>
     </header>
 
     <div class="theme-row library-theme">
-      <span class="session-label">Affichage</span>
-      <span class="theme-segmented" role="group" aria-label="Thème d'affichage">
-        <button class="chip" data-theme-choice="light" type="button">☀ Clair</button>
-        <button class="chip" data-theme-choice="sepia" type="button">📜 Sépia</button>
-        <button class="chip" data-theme-choice="night" type="button">🌙 Nuit</button>
+      <span class="session-label" data-i18n="affichage">Affichage</span>
+      <span class="theme-segmented" role="group" aria-label="Thème d'affichage" data-i18n-aria="themeAffichage">
+        <button class="chip" data-theme-choice="light" type="button" data-i18n="themeClair">☀ Clair</button>
+        <button class="chip" data-theme-choice="sepia" type="button" data-i18n="themeSepia">📜 Sépia</button>
+        <button class="chip" data-theme-choice="night" type="button" data-i18n="themeNuit">🌙 Nuit</button>
       </span>
     </div>
 
     <section id="install-help" class="card install-help" hidden>
-      <h2>Installer l'application</h2>
-      <button id="btn-install-help-close" class="btn btn-ghost install-help-close" type="button" aria-label="Masquer l'aide d'installation">✕</button>
-      <p id="install-help-text">Dans Chrome Android, touche le menu <strong>⋮</strong> puis
+      <h2 data-i18n="installerApplication">Installer l'application</h2>
+      <button id="btn-install-help-close" class="btn btn-ghost install-help-close" type="button" aria-label="Masquer l'aide d'installation" data-i18n-aria="masquerAideInstallation">✕</button>
+      <p id="install-help-text" data-i18n-html="installHelpDefault">Dans Chrome Android, touche le menu <strong>⋮</strong> puis
          <strong>« Installer l'application »</strong> ou
          <strong>« Ajouter à l'écran d'accueil »</strong>.
          Ensuite, l'application fonctionne même sans connexion.</p>
     </section>
 
-    <section id="onboarding" class="card onboarding" hidden aria-label="Comment ça marche">
-      <h2>Un gros livre ne doit pas faire peur 📖</h2>
+    <section id="onboarding" class="card onboarding" hidden aria-label="Comment ça marche" data-i18n-aria="commentCaMarche">
+      <h2 data-i18n="onboardingTitle">Un gros livre ne doit pas faire peur 📖</h2>
       <ol class="onboarding-steps">
-        <li><strong>Ajoute ton document</strong> — PDF, Word, texte, Markdown ou pages photographiées : un Tafsir, un manuel, un roman de 800 pages…</li>
-        <li><strong>Lis une page à la fois</strong>, puis utilise « Marquer comme lue ». Petites sessions de 1, 3 ou 5 pages quand tu as un moment.</li>
-        <li><strong>Reprends toujours au bon endroit</strong> : l'application te ramène à la première page non lue, et la carte du livre montre ton avancée.</li>
-        <li><strong>Consulte tes documents de référence</strong> : signets nommés avec recherche par mot-clé, recherche dans le texte, pages « à relire » à enchaîner en révision, zoom aux deux doigts sur la page et bouton Sommaire toujours visible, pour retrouver un protocole ou un manuel en quelques secondes.</li>
+        <li data-i18n-html="onboardingStep1"><strong>Ajoute ton document</strong> — PDF, Word, texte, Markdown ou pages photographiées : un Tafsir, un manuel, un roman de 800 pages…</li>
+        <li data-i18n-html="onboardingStep2"><strong>Lis une page à la fois</strong>, puis utilise « Marquer comme lue ». Petites sessions de 1, 3 ou 5 pages quand tu as un moment.</li>
+        <li data-i18n-html="onboardingStep3"><strong>Reprends toujours au bon endroit</strong> : l'application te ramène à la première page non lue, et la carte du livre montre ton avancée.</li>
+        <li data-i18n-html="onboardingStep4"><strong>Consulte tes documents de référence</strong> : signets nommés avec recherche par mot-clé, recherche dans le texte, pages « à relire » à enchaîner en révision, zoom aux deux doigts sur la page et bouton Sommaire toujours visible, pour retrouver un protocole ou un manuel en quelques secondes.</li>
       </ol>
-      <p class="onboarding-privacy">🔒 <strong>Aucun compte, aucun serveur.</strong> Tes documents, ta progression et tes signets restent sur cet appareil, et tout fonctionne <strong>hors ligne</strong>,
+      <p class="onboarding-privacy" data-i18n-html="onboardingPrivacy">🔒 <strong>Aucun compte, aucun serveur.</strong> Tes documents, ta progression et tes signets restent sur cet appareil, et tout fonctionne <strong>hors ligne</strong>,
          dans le train, le bus ou l'avion.</p>
     </section>
 
     <div class="library-actions">
-      <input id="file-input" class="file-input-accessible" type="file" accept="application/pdf,.pdf,image/jpeg,image/png,image/webp,image/gif,image/bmp,.jpg,.jpeg,.png,.webp,.gif,.bmp,.txt,.md,.markdown,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple aria-label="Ajouter un document">
-      <label class="btn btn-primary btn-big" for="file-input">＋ Ajouter un document</label>
-      <p class="hint">PDF, Word, texte, Markdown, ou plusieurs images qui forment un seul livre, dans l'ordre naturel des noms (1, 2, 10…). Tout reste sur cet appareil, rien n'est envoyé sur Internet.</p>
+      <input id="file-input" class="file-input-accessible" type="file" accept="application/pdf,.pdf,image/jpeg,image/png,image/webp,image/gif,image/bmp,.jpg,.jpeg,.png,.webp,.gif,.bmp,.txt,.md,.markdown,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple aria-label="Ajouter un document" data-i18n-aria="ajouterDocument">
+      <label class="btn btn-primary btn-big" for="file-input" data-i18n="ajouterDocumentBouton">＋ Ajouter un document</label>
+      <p class="hint" data-i18n="addHint">PDF, Word, texte, Markdown, ou plusieurs images qui forment un seul livre, dans l'ordre naturel des noms (1, 2, 10…). Tout reste sur cet appareil, rien n'est envoyé sur Internet.</p>
     </div>
 
 
     <section id="library-list" class="library-list" aria-live="polite"></section>
 
-    <section class="card backup" aria-label="Sauvegarde">
-      <h2>Sauvegarde</h2>
-      <p><strong>Sauvegarde de la progression</strong> : un petit fichier avec tes pages
+    <section class="card backup" aria-label="Sauvegarde" data-i18n-aria="sauvegarde">
+      <h2 data-i18n="sauvegarde">Sauvegarde</h2>
+      <p data-i18n-html="backupProgressText"><strong>Sauvegarde de la progression</strong> : un petit fichier avec tes pages
          lues et tes signets, à importer sur un autre téléphone ou navigateur
          pour retrouver ta place. Les documents eux-mêmes n'y sont pas :
          réimporte-les d'abord, la progression se rattache au document exact
          grâce à son empreinte.</p>
-      <p><strong>Sauvegarde complète</strong> : un fichier ZIP avec les documents
+      <p data-i18n-html="backupCompleteText"><strong>Sauvegarde complète</strong> : un fichier ZIP avec les documents
          que tu choisis, leur progression et leurs signets. Sur un nouvel
          appareil, tout revient d'un coup, sans réimporter les livres un par un.</p>
       <p id="backup-last" class="backup-last" role="status"></p>
       <p id="backup-complete-last" class="backup-last" role="status"></p>
       <div class="backup-actions">
-        <button id="btn-export-backup" class="btn btn-outline" type="button">⬇ Exporter la progression</button>
-        <button id="btn-export-complete" class="btn btn-outline" type="button">⬇ Exporter une sauvegarde complète (avec les documents)</button>
-        <input id="backup-input" class="file-input-accessible" type="file" accept="application/json,.json,application/zip,.zip" aria-label="Importer une sauvegarde">
-        <label class="btn btn-outline" for="backup-input">⬆ Importer une sauvegarde</label>
+        <button id="btn-export-backup" class="btn btn-outline" type="button" data-i18n="exporterProgression">⬇ Exporter la progression</button>
+        <button id="btn-export-complete" class="btn btn-outline" type="button" data-i18n="exporterSauvegardeComplete">⬇ Exporter une sauvegarde complète (avec les documents)</button>
+        <input id="backup-input" class="file-input-accessible" type="file" accept="application/json,.json,application/zip,.zip" aria-label="Importer une sauvegarde" data-i18n-aria="importerSauvegarde">
+        <label class="btn btn-outline" for="backup-input" data-i18n="importerSauvegardeBouton">⬆ Importer une sauvegarde</label>
       </div>
       <div class="storage-usage" aria-live="polite">
-        <p id="storage-usage-total" class="storage-usage-total">Espace utilisé sur cet appareil : calcul…</p>
+        <p id="storage-usage-total" class="storage-usage-total" data-i18n="espaceUtiliseCalcul">Espace utilisé sur cet appareil : calcul…</p>
         <p id="storage-usage-detail" class="storage-usage-detail"></p>
-        <p class="storage-usage-note">Tout reste sur cet appareil. Le navigateur compte ce poids dans ses propres données, c'est pourquoi l'application n'apparaît pas séparément dans la liste Android.</p>
+        <p class="storage-usage-note" data-i18n="storageUsageNote">Tout reste sur cet appareil. Le navigateur compte ce poids dans ses propres données, c'est pourquoi l'application n'apparaît pas séparément dans la liste Android.</p>
       </div>
     </section>
 
     <footer class="app-footer">
-      <p id="storage-note">Documents, progression et signets sont sauvegardés automatiquement sur cet appareil.</p>
+      <p id="storage-note" data-i18n="storageNoteDefault">Documents, progression et signets sont sauvegardés automatiquement sur cet appareil.</p>
       <p class="footer-links">
-        <span>Lecture page par page · <span id="app-version">v1.6.2</span></span>
-        <button id="btn-share" class="btn btn-ghost footer-share" type="button">↗ Partager</button>
-        <a href="privacy.html">Confidentialité</a>
-        <a href="https://github.com/IssiakaNGER/lecture-page-par-page/issues" target="_blank" rel="noopener noreferrer">Donner un retour</a>
-        <a href="https://github.com/IssiakaNGER/lecture-page-par-page" target="_blank" rel="noopener noreferrer">Code source (open source, MIT)</a>
+        <span><span data-i18n="appNameVersion">Lecture page par page · </span><span id="app-version">v1.6.3</span></span>
+        <button id="btn-share" class="btn btn-ghost footer-share" type="button" data-i18n="partager">↗ Partager</button>
+        <a href="privacy.html" data-i18n="confidentialite">Confidentialité</a>
+        <a href="https://github.com/IssiakaNGER/lecture-page-par-page/issues" target="_blank" rel="noopener noreferrer" data-i18n="donnerRetour">Donner un retour</a>
+        <a href="https://github.com/IssiakaNGER/lecture-page-par-page" target="_blank" rel="noopener noreferrer" data-i18n="codeSource">Code source (open source, MIT)</a>
       </p>
     </footer>
   </main>
@@ -134,40 +134,40 @@
   <!-- ============ LECTEUR ============ -->
   <main id="view-reader" class="view" hidden>
     <header class="reader-header">
-      <button id="btn-back-library" class="btn btn-ghost">‹ Bibliothèque</button>
+      <button id="btn-back-library" class="btn btn-ghost" data-i18n="bibliothequeRetour">‹ Bibliothèque</button>
       <h2 id="reader-title" class="reader-title" tabindex="-1"></h2>
-      <button id="btn-open-map" class="btn btn-ghost">▦ Carte</button>
+      <button id="btn-open-map" class="btn btn-ghost" data-i18n="carteBouton">▦ Carte</button>
     </header>
 
     <!-- Groupe « retrouver » + session, dans une seule carte calme -->
     <div class="reader-tools">
-      <div class="reference-row" role="group" aria-label="Retrouver dans le document">
-        <button id="btn-search" class="tool-btn" type="button">🔍 Rechercher</button>
-        <button id="btn-bookmark-page" class="tool-btn" type="button" aria-pressed="false">📌 Ajouter un signet</button>
-        <button id="btn-bookmarks" class="tool-btn" type="button">Signets <span id="bookmark-count"></span></button>
-        <button id="btn-reread-list" class="tool-btn" type="button">🔖 Pages à relire <span id="reread-count"></span></button>
-        <button id="btn-outline" class="tool-btn" type="button">☰ Sommaire</button>
+      <div class="reference-row" role="group" aria-label="Retrouver dans le document" data-i18n-aria="retrouverDocument">
+        <button id="btn-search" class="tool-btn" type="button" data-i18n="rechercherBouton">🔍 Rechercher</button>
+        <button id="btn-bookmark-page" class="tool-btn" type="button" aria-pressed="false" data-i18n="ajouterUnSignet">📌 Ajouter un signet</button>
+        <button id="btn-bookmarks" class="tool-btn" type="button"><span data-i18n="signetsBouton">Signets </span><span id="bookmark-count"></span></button>
+        <button id="btn-reread-list" class="tool-btn" type="button"><span data-i18n="pagesARelireBouton">🔖 Pages à relire </span><span id="reread-count"></span></button>
+        <button id="btn-outline" class="tool-btn" type="button" data-i18n="sommaireBouton">☰ Sommaire</button>
       </div>
       <!-- Session + affichage en deux rangées compactes (v1.4.4) :
            libellés « Petite session » / « Affichage » et noms de
            thèmes toujours visibles, mobile compris. -->
       <div class="options-row">
         <div class="session-row" id="session-row">
-          <span class="session-label options-label">Petite session</span>
-          <span class="session-segmented" role="group" aria-label="Petite session de lecture">
-            <button class="chip" data-session="1" aria-pressed="false">1 page</button>
-            <button class="chip" data-session="3" aria-pressed="false">3 pages</button>
-            <button class="chip" data-session="5" aria-pressed="false">5 pages</button>
+          <span class="session-label options-label" data-i18n="petiteSession">Petite session</span>
+          <span class="session-segmented" role="group" aria-label="Petite session de lecture" data-i18n-aria="petiteSessionLecture">
+            <button class="chip" data-session="1" aria-pressed="false" data-i18n="sessionChip1">1 page</button>
+            <button class="chip" data-session="3" aria-pressed="false" data-i18n="sessionChip3">3 pages</button>
+            <button class="chip" data-session="5" aria-pressed="false" data-i18n="sessionChip5">5 pages</button>
           </span>
           <span id="session-progress" class="session-progress" role="status" aria-live="polite" hidden></span>
-          <button id="btn-session-cancel" class="chip chip-cancel" hidden aria-label="Arrêter la session">✕</button>
+          <button id="btn-session-cancel" class="chip chip-cancel" hidden aria-label="Arrêter la session" data-i18n-aria="arreterSession">✕</button>
         </div>
         <div class="theme-row">
-          <span class="session-label options-label">Affichage</span>
-          <span class="theme-segmented" role="group" aria-label="Thème d'affichage">
-            <button class="chip" data-theme-choice="light" type="button" aria-label="Affichage clair">☀<span class="theme-name"> Clair</span></button>
-            <button class="chip" data-theme-choice="sepia" type="button" aria-label="Affichage sépia">📜<span class="theme-name"> Sépia</span></button>
-            <button class="chip" data-theme-choice="night" type="button" aria-label="Affichage nuit">🌙<span class="theme-name"> Nuit</span></button>
+          <span class="session-label options-label" data-i18n="affichage">Affichage</span>
+          <span class="theme-segmented" role="group" aria-label="Thème d'affichage" data-i18n-aria="themeAffichage">
+            <button class="chip" data-theme-choice="light" type="button" aria-label="Affichage clair" data-i18n-aria="affichageClair">☀<span class="theme-name" data-i18n="themeNameClair"> Clair</span></button>
+            <button class="chip" data-theme-choice="sepia" type="button" aria-label="Affichage sépia" data-i18n-aria="affichageSepia">📜<span class="theme-name" data-i18n="themeNameSepia"> Sépia</span></button>
+            <button class="chip" data-theme-choice="night" type="button" aria-label="Affichage nuit" data-i18n-aria="affichageNuit">🌙<span class="theme-name" data-i18n="themeNameNuit"> Nuit</span></button>
           </span>
         </div>
       </div>
@@ -176,39 +176,39 @@
     <div id="search-banner" class="search-banner" hidden>
       <span id="search-banner-text" role="status" aria-live="polite"></span>
       <button id="btn-search-banner-close" class="btn btn-ghost search-banner-close"
-              type="button" aria-label="Fermer le surlignage de recherche">✕</button>
+              type="button" aria-label="Fermer le surlignage de recherche" data-i18n-aria="fermerSurlignage">✕</button>
     </div>
 
     <div id="revision-bar" class="revision-bar" hidden>
       <span id="revision-label" role="status" aria-live="polite"></span>
-      <button id="btn-revision-quit" class="btn btn-outline revision-quit" type="button">Quitter la révision</button>
+      <button id="btn-revision-quit" class="btn btn-outline revision-quit" type="button" data-i18n="quitterRevision">Quitter la révision</button>
     </div>
 
     <div id="reader-stage" class="reader-stage">
-      <div id="page-scroll" class="page-scroll" tabindex="0" aria-label="Page du document, zone défilante">
+      <div id="page-scroll" class="page-scroll" tabindex="0" aria-label="Page du document, zone défilante" data-i18n-aria="pageZoneDefilante">
         <div id="page-wrap" class="page-wrap">
-          <canvas id="page-canvas" role="img" aria-label="Page du document"></canvas>
-          <article id="derived-page" class="derived-page" aria-label="Texte de la page" hidden></article>
+          <canvas id="page-canvas" role="img" aria-label="Page du document" data-i18n-aria="pageDuDocument"></canvas>
+          <article id="derived-page" class="derived-page" aria-label="Texte de la page" data-i18n-aria="texteDeLaPage" hidden></article>
           <img id="image-page" class="image-page" alt="" hidden>
           <div id="highlight-layer" class="highlight-layer" aria-hidden="true"></div>
         </div>
-        <p id="page-loading" class="page-loading" hidden>Chargement de la page…</p>
+        <p id="page-loading" class="page-loading" hidden data-i18n="chargementPage">Chargement de la page…</p>
       </div>
 
       <!-- Contrôles flottants du plein écran -->
       <div id="fs-controls" class="fs-controls" hidden>
         <div class="fs-bar fs-bar-top">
-          <button id="fs-exit" class="fs-btn">✕ Quitter</button>
+          <button id="fs-exit" class="fs-btn" data-i18n="quitterPleinEcran">✕ Quitter</button>
           <span id="fs-page-label" class="fs-page-label"></span>
           <span class="fs-zoom">
-            <button id="fs-zoom-out" class="fs-btn" aria-label="Réduire">−</button>
-            <button id="fs-zoom-in" class="fs-btn" aria-label="Agrandir">＋</button>
+            <button id="fs-zoom-out" class="fs-btn" aria-label="Réduire" data-i18n-aria="reduire">−</button>
+            <button id="fs-zoom-in" class="fs-btn" aria-label="Agrandir" data-i18n-aria="agrandir">＋</button>
           </span>
         </div>
         <div class="fs-bar fs-bar-bottom">
-          <button id="fs-prev" class="fs-btn" aria-label="Page précédente">‹</button>
-          <button id="fs-mark-read" class="fs-btn fs-btn-primary">✓ Marquer comme lue</button>
-          <button id="fs-next" class="fs-btn" aria-label="Page suivante">›</button>
+          <button id="fs-prev" class="fs-btn" aria-label="Page précédente" data-i18n-aria="pagePrecedente">‹</button>
+          <button id="fs-mark-read" class="fs-btn fs-btn-primary" data-i18n="marquerCommeLue">✓ Marquer comme lue</button>
+          <button id="fs-next" class="fs-btn" aria-label="Page suivante" data-i18n-aria="pageSuivante">›</button>
         </div>
       </div>
     </div>
@@ -217,22 +217,22 @@
       <!-- Groupe « page » : navigation, aller à, zoom, plein écran -->
       <div class="page-bar">
         <div class="nav-row">
-          <button id="btn-prev" class="btn btn-round" aria-label="Page précédente">‹</button>
+          <button id="btn-prev" class="btn btn-round" aria-label="Page précédente" data-i18n-aria="pagePrecedente">‹</button>
           <form id="goto-form" class="goto-form">
-            <label for="goto-input">Page</label>
+            <label for="goto-input" data-i18n="pageLabel">Page</label>
             <input id="goto-input" type="number" inputmode="numeric" min="1" step="1">
             <span id="goto-total"></span>
-            <button type="submit" class="btn btn-soft">Aller</button>
+            <button type="submit" class="btn btn-soft" data-i18n="aller">Aller</button>
           </form>
-          <button id="btn-next" class="btn btn-round" aria-label="Page suivante">›</button>
+          <button id="btn-next" class="btn btn-round" aria-label="Page suivante" data-i18n-aria="pageSuivante">›</button>
         </div>
         <div class="page-bar-row">
           <span class="zoom-controls">
-            <button id="btn-zoom-out" class="btn btn-round" aria-label="Réduire">−</button>
-            <span id="zoom-label">100&nbsp;%</span>
-            <button id="btn-zoom-in" class="btn btn-round" aria-label="Agrandir">＋</button>
+            <button id="btn-zoom-out" class="btn btn-round" aria-label="Réduire" data-i18n-aria="reduire">−</button>
+            <span id="zoom-label" data-i18n-html="zoomInitial">100&nbsp;%</span>
+            <button id="btn-zoom-in" class="btn btn-round" aria-label="Agrandir" data-i18n-aria="agrandir">＋</button>
           </span>
-          <button id="btn-fullscreen" class="btn btn-soft">⛶ Plein écran</button>
+          <button id="btn-fullscreen" class="btn btn-soft" data-i18n="pleinEcran">⛶ Plein écran</button>
         </div>
       </div>
 
@@ -242,31 +242,31 @@
           <span id="page-status" class="status-pill" role="status" aria-live="polite"></span>
           <span id="bookmark-indicator" class="bookmark-indicator" hidden></span>
         </p>
-        <button id="btn-mark-read" class="btn btn-primary btn-huge">✓ Marquer comme lue</button>
+        <button id="btn-mark-read" class="btn btn-primary btn-huge" data-i18n="marquerCommeLue">✓ Marquer comme lue</button>
         <div class="action-row">
-          <button id="btn-unmark" class="btn btn-outline">↩ Démarquer</button>
-          <button id="btn-reread" class="btn btn-outline">🔖 Marquer à relire</button>
-          <button id="btn-range" class="btn btn-outline">Marquer une plage…</button>
+          <button id="btn-unmark" class="btn btn-outline" data-i18n="demarquer">↩ Démarquer</button>
+          <button id="btn-reread" class="btn btn-outline" data-i18n="marquerARelire">🔖 Marquer à relire</button>
+          <button id="btn-range" class="btn btn-outline" data-i18n="marquerPlage">Marquer une plage…</button>
         </div>
       </div>
-      <p class="hint keyboard-hint">Clavier : ← → pour changer de page, Entrée pour marquer comme lue, F pour le plein écran, Ctrl+F pour rechercher.</p>
+      <p class="hint keyboard-hint" data-i18n="keyboardHint">Clavier : ← → pour changer de page, Entrée pour marquer comme lue, F pour le plein écran, Ctrl+F pour rechercher.</p>
     </div>
   </main>
 
   <!-- ============ CARTE DU LIVRE ============ -->
   <main id="view-map" class="view" hidden>
     <header class="reader-header">
-      <button id="btn-map-back" class="btn btn-ghost">‹ Lecture</button>
+      <button id="btn-map-back" class="btn btn-ghost" data-i18n="lectureRetour">‹ Lecture</button>
       <h2 id="map-title" class="reader-title" tabindex="-1"></h2>
       <span class="header-spacer"></span>
     </header>
 
     <div class="map-summary">
-      <span class="legend"><span class="dot dot-read"></span> Lues (<span id="count-read">0</span>)</span>
-      <span class="legend"><span class="dot dot-reread"></span> À relire (<span id="count-reread">0</span>)</span>
-      <span class="legend"><span class="dot dot-unread"></span> À lire (<span id="count-unread">0</span>)</span>
-      <button id="btn-map-bookmarks" class="btn btn-outline" type="button">📌 Signets (<span id="count-bookmarks">0</span>)</button>
-      <button id="btn-map-resume" class="btn btn-primary">Reprendre</button>
+      <span class="legend"><span class="dot dot-read"></span><span data-i18n="legendLues"> Lues (</span><span id="count-read">0</span>)</span>
+      <span class="legend"><span class="dot dot-reread"></span><span data-i18n="legendARelire"> À relire (</span><span id="count-reread">0</span>)</span>
+      <span class="legend"><span class="dot dot-unread"></span><span data-i18n="legendALire"> À lire (</span><span id="count-unread">0</span>)</span>
+      <button id="btn-map-bookmarks" class="btn btn-outline" type="button"><span data-i18n="signetsCarte">📌 Signets (</span><span id="count-bookmarks">0</span>)</button>
+      <button id="btn-map-resume" class="btn btn-primary" data-i18n="reprendre">Reprendre</button>
     </div>
 
     <section id="map-groups" class="map-groups"></section>
@@ -275,181 +275,181 @@
   <!-- ============ DIALOGUES ============ -->
   <dialog id="dialog-rename" aria-labelledby="rename-title">
     <form method="dialog" id="rename-form">
-      <h3 id="rename-title">Renommer le document</h3>
-      <label for="rename-input">Nouveau titre</label>
+      <h3 id="rename-title" data-i18n="renommerDocumentTitre">Renommer le document</h3>
+      <label for="rename-input" data-i18n="nouveauTitre">Nouveau titre</label>
       <input id="rename-input" type="text" autocomplete="off" maxlength="120">
       <div class="dialog-actions">
-        <button value="cancel" class="btn btn-outline" formnovalidate>Annuler</button>
-        <button value="ok" class="btn btn-primary">Enregistrer</button>
+        <button value="cancel" class="btn btn-outline" formnovalidate data-i18n="annuler">Annuler</button>
+        <button value="ok" class="btn btn-primary" data-i18n="enregistrer">Enregistrer</button>
       </div>
     </form>
   </dialog>
 
   <dialog id="dialog-delete" aria-labelledby="delete-title">
     <form method="dialog">
-      <h3 id="delete-title">Supprimer ce document ?</h3>
+      <h3 id="delete-title" data-i18n="supprimerDocumentTitre">Supprimer ce document ?</h3>
       <p id="delete-text"></p>
-      <p class="hint">Le document, sa progression et ses signets seront effacés de cet appareil.</p>
+      <p class="hint" data-i18n="deleteHint">Le document, sa progression et ses signets seront effacés de cet appareil.</p>
       <div class="dialog-actions">
-        <button value="cancel" class="btn btn-outline">Annuler</button>
-        <button value="ok" class="btn btn-danger">Supprimer</button>
+        <button value="cancel" class="btn btn-outline" data-i18n="annuler">Annuler</button>
+        <button value="ok" class="btn btn-danger" data-i18n="supprimer">Supprimer</button>
       </div>
     </form>
   </dialog>
 
   <dialog id="dialog-restart" aria-labelledby="restart-title">
     <form method="dialog">
-      <h3 id="restart-title">Recommencer ce document ?</h3>
+      <h3 id="restart-title" data-i18n="recommencerDocumentTitre">Recommencer ce document ?</h3>
       <p id="restart-text"></p>
-      <p class="hint">Toutes les pages seront démarquées (lues et à relire)
+      <p class="hint" data-i18n="restartHint">Toutes les pages seront démarquées (lues et à relire)
          et tu reprendras à la page 1. Tes signets sont conservés.</p>
       <div class="dialog-actions">
-        <button value="cancel" class="btn btn-outline">Annuler</button>
-        <button value="ok" class="btn btn-primary">Recommencer</button>
+        <button value="cancel" class="btn btn-outline" data-i18n="annuler">Annuler</button>
+        <button value="ok" class="btn btn-primary" data-i18n="recommencer">Recommencer</button>
       </div>
     </form>
   </dialog>
 
   <dialog id="dialog-range" aria-labelledby="range-title">
     <form method="dialog" id="range-form">
-      <h3 id="range-title">Marquer une plage de pages</h3>
-      <p class="hint">Utile pour restaurer une progression déjà faite ailleurs,
+      <h3 id="range-title" data-i18n="marquerPlageTitre">Marquer une plage de pages</h3>
+      <p class="hint" data-i18n="rangeHint">Utile pour restaurer une progression déjà faite ailleurs,
          par exemple les pages 1 à 18. Démarquer retire aussi les marques « à relire » de la plage.</p>
       <div class="range-inputs">
-        <label>De la page <input id="range-from" type="number" inputmode="numeric" min="1" step="1"></label>
-        <label>à la page <input id="range-to" type="number" inputmode="numeric" min="1" step="1"></label>
+        <label><span data-i18n="deLaPage">De la page </span><input id="range-from" type="number" inputmode="numeric" min="1" step="1"></label>
+        <label><span data-i18n="aLaPage">à la page </span><input id="range-to" type="number" inputmode="numeric" min="1" step="1"></label>
       </div>
       <div class="dialog-actions dialog-actions-col">
-        <button value="read" class="btn btn-primary">✓ Marquer comme lues</button>
-        <button value="unread" class="btn btn-outline">Démarquer la plage</button>
-        <button value="cancel" class="btn btn-ghost" formnovalidate>Annuler</button>
+        <button value="read" class="btn btn-primary" data-i18n="marquerCommeLues">✓ Marquer comme lues</button>
+        <button value="unread" class="btn btn-outline" data-i18n="demarquerPlage">Démarquer la plage</button>
+        <button value="cancel" class="btn btn-ghost" formnovalidate data-i18n="annuler">Annuler</button>
       </div>
     </form>
   </dialog>
 
   <dialog id="dialog-session" aria-labelledby="session-title">
     <form method="dialog">
-      <h3 id="session-title">Session terminée 🎉</h3>
+      <h3 id="session-title" data-i18n="sessionTerminee">Session terminée 🎉</h3>
       <p id="session-summary-text"></p>
       <div class="dialog-actions dialog-actions-col">
-        <button value="continue" class="btn btn-primary">Continuer à lire</button>
-        <button value="map" class="btn btn-outline">Voir la carte du livre</button>
-        <button value="library" class="btn btn-ghost">Retour à la bibliothèque</button>
+        <button value="continue" class="btn btn-primary" data-i18n="continuerLecture">Continuer à lire</button>
+        <button value="map" class="btn btn-outline" data-i18n="voirCarte">Voir la carte du livre</button>
+        <button value="library" class="btn btn-ghost" data-i18n="retourBibliotheque">Retour à la bibliothèque</button>
       </div>
     </form>
   </dialog>
 
   <dialog id="dialog-bookmark" aria-labelledby="bookmark-dialog-title">
     <form method="dialog" id="bookmark-form">
-      <h3 id="bookmark-dialog-title">Signet</h3>
+      <h3 id="bookmark-dialog-title" data-i18n="signetTitre">Signet</h3>
       <p id="bookmark-page-label" class="hint"></p>
-      <label for="bookmark-name">Nom du signet</label>
+      <label for="bookmark-name" data-i18n="nomDuSignet">Nom du signet</label>
       <input id="bookmark-name" type="text" autocomplete="off" maxlength="80"
-             placeholder="Ex. Dosage, Conduite à tenir…">
+             placeholder="Ex. Dosage, Conduite à tenir…" data-i18n-placeholder="bookmarkNamePlaceholder">
       <div class="dialog-actions dialog-actions-col">
-        <button value="save" class="btn btn-primary">📌 Enregistrer le signet</button>
-        <button value="delete" id="btn-bookmark-delete" class="btn btn-outline" formnovalidate hidden>Supprimer ce signet</button>
-        <button value="cancel" class="btn btn-ghost" formnovalidate>Annuler</button>
+        <button value="save" class="btn btn-primary" data-i18n="enregistrerSignet">📌 Enregistrer le signet</button>
+        <button value="delete" id="btn-bookmark-delete" class="btn btn-outline" formnovalidate hidden data-i18n="supprimerCeSignet">Supprimer ce signet</button>
+        <button value="cancel" class="btn btn-ghost" formnovalidate data-i18n="annuler">Annuler</button>
       </div>
     </form>
   </dialog>
 
   <dialog id="dialog-reference" aria-labelledby="reference-title">
     <div class="reference-dialog">
-      <h3 id="reference-title">Consultation</h3>
+      <h3 id="reference-title" data-i18n="consultation">Consultation</h3>
       <form id="search-form" hidden>
-        <label for="search-input">Rechercher dans ce document</label>
+        <label for="search-input" data-i18n="rechercherDansDocument">Rechercher dans ce document</label>
         <div class="search-row">
           <input id="search-input" type="search" autocomplete="off"
-                 placeholder="Un mot ou une expression…">
-          <button type="submit" class="btn btn-primary">Rechercher</button>
+                 placeholder="Un mot ou une expression…" data-i18n-placeholder="searchPlaceholder">
+          <button type="submit" class="btn btn-primary" data-i18n="rechercher">Rechercher</button>
         </div>
-        <p class="hint">Recherche 100 % locale, insensible aux accents et à la casse.
+        <p class="hint" data-i18n="searchHint">Recherche 100 % locale, insensible aux accents et à la casse.
            Pour un PDF, le texte extrait reste en mémoire ; pour les autres formats,
            les pages converties restent stockées sur cet appareil. Rien n'est envoyé.</p>
       </form>
       <form id="bookmark-filter-form" hidden>
-        <label for="bookmark-filter-input">Rechercher dans les signets</label>
+        <label for="bookmark-filter-input" data-i18n="rechercherSignets">Rechercher dans les signets</label>
         <div class="search-row bookmark-filter-row">
           <input id="bookmark-filter-input" type="search" autocomplete="off"
-                 placeholder="Un mot-clé du nom du signet…">
+                 placeholder="Un mot-clé du nom du signet…" data-i18n-placeholder="bookmarkFilterPlaceholder">
           <button type="button" id="btn-bookmark-filter-clear"
-                  class="btn btn-outline">Effacer</button>
+                  class="btn btn-outline" data-i18n="effacer">Effacer</button>
         </div>
       </form>
       <div id="search-progress-wrap" hidden>
         <div class="progress-track" role="progressbar" id="search-progress"
-             aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Lecture du texte pour la recherche">
+             aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Lecture du texte pour la recherche" data-i18n-aria="lectureTexteRecherche">
           <div class="progress-fill" id="search-progress-fill" style="width:0%"></div>
         </div>
         <div class="search-progress-row">
           <span id="search-progress-label" role="status" aria-live="polite"></span>
-          <button id="btn-search-cancel" class="btn btn-outline" type="button">Annuler la recherche</button>
+          <button id="btn-search-cancel" class="btn btn-outline" type="button" data-i18n="annulerRecherche">Annuler la recherche</button>
         </div>
       </div>
       <p id="reference-status" class="hint" role="status" aria-live="polite"></p>
       <div id="reference-list" class="reference-list"></div>
       <div class="dialog-actions">
-        <button id="btn-reference-reread" class="btn btn-primary" type="button" hidden>🔖 Relire ces pages</button>
-        <button id="btn-reference-bookmarks" class="btn btn-primary" type="button" hidden>📌 Voir mes signets</button>
-        <button id="btn-reference-close" class="btn btn-outline" type="button">Fermer</button>
+        <button id="btn-reference-reread" class="btn btn-primary" type="button" hidden data-i18n="relireCesPages">🔖 Relire ces pages</button>
+        <button id="btn-reference-bookmarks" class="btn btn-primary" type="button" hidden data-i18n="voirMesSignets">📌 Voir mes signets</button>
+        <button id="btn-reference-close" class="btn btn-outline" type="button" data-i18n="fermer">Fermer</button>
       </div>
     </div>
   </dialog>
 
   <dialog id="dialog-backup-export" aria-labelledby="backup-export-title">
     <div class="backup-dialog">
-      <h3 id="backup-export-title">Sauvegarde complète</h3>
-      <p class="backup-warning">⚠️ Ce fichier contient tes documents eux-mêmes,
+      <h3 id="backup-export-title" data-i18n="sauvegardeComplete">Sauvegarde complète</h3>
+      <p class="backup-warning" data-i18n="backupWarning">⚠️ Ce fichier contient tes documents eux-mêmes,
          avec ta progression et tes signets. Garde-le en lieu sûr, comme les
          documents originaux. Il n'est envoyé nulle part : c'est toi qui
          choisis où le conserver.</p>
-      <p class="hint">Coche les documents à inclure dans la sauvegarde.</p>
+      <p class="hint" data-i18n="backupExportHint">Coche les documents à inclure dans la sauvegarde.</p>
       <div id="backup-export-list" class="backup-select-list"></div>
       <p id="backup-export-total" class="backup-total" role="status" aria-live="polite"></p>
       <div id="backup-export-progress-wrap" hidden>
         <div class="progress-track" role="progressbar" id="backup-export-progress"
              aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"
-             aria-label="Préparation de la sauvegarde complète">
+             aria-label="Préparation de la sauvegarde complète" data-i18n-aria="preparationSauvegardeComplete">
           <div class="progress-fill" id="backup-export-progress-fill" style="width:0%"></div>
         </div>
         <p id="backup-export-progress-label" class="hint" role="status" aria-live="polite"></p>
       </div>
       <div class="dialog-actions dialog-actions-col">
-        <button id="btn-backup-export-create" class="btn btn-primary" type="button">Créer la sauvegarde complète</button>
-        <button id="btn-backup-export-cancel" class="btn btn-outline" type="button" hidden>Annuler la création</button>
-        <button id="btn-backup-export-close" class="btn btn-ghost" type="button">Fermer sans créer</button>
+        <button id="btn-backup-export-create" class="btn btn-primary" type="button" data-i18n="creerSauvegardeComplete">Créer la sauvegarde complète</button>
+        <button id="btn-backup-export-cancel" class="btn btn-outline" type="button" hidden data-i18n="annulerCreation">Annuler la création</button>
+        <button id="btn-backup-export-close" class="btn btn-ghost" type="button" data-i18n="fermerSansCreer">Fermer sans créer</button>
       </div>
     </div>
   </dialog>
 
   <dialog id="dialog-backup-restore" aria-labelledby="backup-restore-title">
     <div class="backup-dialog">
-      <h3 id="backup-restore-title">Restaurer une sauvegarde complète</h3>
+      <h3 id="backup-restore-title" data-i18n="restaurerSauvegardeComplete">Restaurer une sauvegarde complète</h3>
       <p class="hint" id="backup-restore-intro"></p>
       <div id="backup-restore-list" class="backup-select-list"></div>
       <div id="backup-restore-progress-wrap" hidden>
         <div class="progress-track" role="progressbar" id="backup-restore-progress"
              aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"
-             aria-label="Restauration de la sauvegarde complète">
+             aria-label="Restauration de la sauvegarde complète" data-i18n-aria="restaurationSauvegardeComplete">
           <div class="progress-fill" id="backup-restore-progress-fill" style="width:0%"></div>
         </div>
         <p id="backup-restore-progress-label" class="hint" role="status" aria-live="polite"></p>
       </div>
       <div class="dialog-actions dialog-actions-col">
-        <button id="btn-backup-restore-start" class="btn btn-primary" type="button">Restaurer les documents choisis</button>
-        <button id="btn-backup-restore-cancel" class="btn btn-outline" type="button" hidden>Annuler la restauration</button>
-        <button id="btn-backup-restore-close" class="btn btn-ghost" type="button">Fermer sans restaurer</button>
+        <button id="btn-backup-restore-start" class="btn btn-primary" type="button" data-i18n="restaurerDocumentsChoisis">Restaurer les documents choisis</button>
+        <button id="btn-backup-restore-cancel" class="btn btn-outline" type="button" hidden data-i18n="annulerRestauration">Annuler la restauration</button>
+        <button id="btn-backup-restore-close" class="btn btn-ghost" type="button" data-i18n="fermerSansRestaurer">Fermer sans restaurer</button>
       </div>
     </div>
   </dialog>
 
   <dialog id="dialog-backup" aria-labelledby="backup-result-title">
     <form method="dialog">
-      <h3 id="backup-result-title">Sauvegarde</h3>
+      <h3 id="backup-result-title" data-i18n="sauvegarde">Sauvegarde</h3>
       <div id="backup-result-text"></div>
       <div class="dialog-actions">
-        <button value="ok" class="btn btn-primary">D'accord</button>
+        <button value="ok" class="btn btn-primary" data-i18n="dAccord">D'accord</button>
       </div>
     </form>
   </dialog>
@@ -457,9 +457,9 @@
   <div class="toast-stack">
     <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
     <div id="update-toast" class="update-toast" role="status" hidden>
-      <span>✨ Nouvelle version disponible</span>
-      <button id="btn-update-reload" class="btn btn-gold" type="button">Recharger</button>
-      <button id="btn-update-dismiss" class="btn btn-ghost update-dismiss" type="button" aria-label="Plus tard">✕</button>
+      <span data-i18n="nouvelleVersionDisponible">✨ Nouvelle version disponible</span>
+      <button id="btn-update-reload" class="btn btn-gold" type="button" data-i18n="recharger">Recharger</button>
+      <button id="btn-update-dismiss" class="btn btn-ghost update-dismiss" type="button" aria-label="Plus tard" data-i18n-aria="plusTard">✕</button>
     </div>
   </div>
 

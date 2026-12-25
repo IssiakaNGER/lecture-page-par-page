@@ -6,7 +6,7 @@
 // sont purgés : l'origine est partagée avec d'autres projets.
 // Pour publier une mise à jour : augmenter CACHE_VERSION ci-dessous.
 
-const CACHE_VERSION = 'lppp-v27'; // v1.6.2 avis empilés (toast + prompt sans chevauchement)
+const CACHE_VERSION = 'lppp-v28'; // v1.6.3 extraction des textes (dictionnaire français, aucun changement visible)
 const RUNTIME_CACHE = 'lppp-runtime-v1';
 
 const PRECACHE = [
