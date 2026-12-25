@@ -35,8 +35,11 @@ jobs:
         run: npm install --no-save --no-audit --no-fund puppeteer-core@26.3.0
       # Le robot utilise par défaut DejaVu Sans, plus large que les
       # polices des téléphones : les boutons passent sur deux lignes
-      # et les contrôles de hauteur échouent (run n° 30). On impose
-      # Noto Sans, proche d'Android, pour des tests représentatifs.
+      # et les contrôles de hauteur échouent (runs n° 30 et 31). On
+      # impose Noto Sans, proche d'Android. Attention : le fichier
+      # pointé par FONTCONFIG_FILE remplace toute la configuration
+      # fontconfig du système ; sans l'<include> ci-dessous, les
+      # familles génériques se résolvent en Noto Sans Mono (run 31).
       - name: Polices (Noto Sans, comme sur les téléphones)
         run: |
           sudo apt-get update -qq
@@ -45,15 +48,27 @@ jobs:
           <?xml version="1.0"?>
           <!DOCTYPE fontconfig SYSTEM "fonts.dtd">
           <fontconfig>
-            <dir>/usr/share/fonts/truetype/noto</dir>
-            <cachedir>/tmp/fontconfig-cache</cachedir>
-            <match target="pattern"><test qual="any" name="family"><string>sans-serif</string></test><edit name="family" mode="assign" binding="strong"><string>Noto Sans</string></edit></match>
-            <match target="pattern"><test qual="any" name="family"><string>system-ui</string></test><edit name="family" mode="assign" binding="strong"><string>Noto Sans</string></edit></match>
-            <match target="pattern"><test qual="any" name="family"><string>serif</string></test><edit name="family" mode="assign" binding="strong"><string>Noto Serif</string></edit></match>
-            <match target="pattern"><test qual="any" name="family"><string>monospace</string></test><edit name="family" mode="assign" binding="strong"><string>Noto Sans Mono</string></edit></match>
+            <include ignore_missing="yes">/etc/fonts/fonts.conf</include>
+            <alias binding="strong"><family>sans-serif</family><prefer><family>Noto Sans</family></prefer></alias>
+            <alias binding="strong"><family>system-ui</family><prefer><family>Noto Sans</family></prefer></alias>
+            <alias binding="strong"><family>serif</family><prefer><family>Noto Serif</family></prefer></alias>
+            <alias binding="strong"><family>monospace</family><prefer><family>Noto Sans Mono</family></prefer></alias>
           </fontconfig>
           EOF
           echo "FONTCONFIG_FILE=$RUNNER_TEMP/fonts.conf" >> "$GITHUB_ENV"
+      # Affiche la police réellement résolue (hérite de GITHUB_ENV,
+      # comme les étapes de test) et échoue tout de suite, avec un
+      # message clair dans les journaux, si ce n'est pas Noto Sans.
+      - name: Diagnostic polices
+        run: |
+          echo "FONTCONFIG_FILE=$FONTCONFIG_FILE"
+          for fam in sans-serif system-ui Roboto serif monospace; do
+            printf '%s -> ' "$fam"; fc-match "$fam"
+          done
+          fc-match sans-serif | grep -q '"Noto Sans"' \
+            || { echo "::error::sans-serif ne se résout pas en Noto Sans"; exit 1; }
+          fc-match system-ui | grep -q '"Noto Sans"' \
+            || { echo "::error::system-ui ne se résout pas en Noto Sans"; exit 1; }
       - name: Assembler le site comme pour le déploiement
         run: |
           mkdir -p _site
