@@ -33,6 +33,27 @@ jobs:
           chrome-version: stable
       - name: Installer puppeteer-core (version épinglée, tests uniquement)
         run: npm install --no-save --no-audit --no-fund puppeteer-core@26.3.0
+      # Le robot utilise par défaut DejaVu Sans, plus large que les
+      # polices des téléphones : les boutons passent sur deux lignes
+      # et les contrôles de hauteur échouent (run n° 30). On impose
+      # Noto Sans, proche d'Android, pour des tests représentatifs.
+      - name: Polices (Noto Sans, comme sur les téléphones)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-noto-core fonts-noto-color-emoji
+          cat > "$RUNNER_TEMP/fonts.conf" <<'EOF'
+          <?xml version="1.0"?>
+          <!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+          <fontconfig>
+            <dir>/usr/share/fonts/truetype/noto</dir>
+            <cachedir>/tmp/fontconfig-cache</cachedir>
+            <match target="pattern"><test qual="any" name="family"><string>sans-serif</string></test><edit name="family" mode="assign" binding="strong"><string>Noto Sans</string></edit></match>
+            <match target="pattern"><test qual="any" name="family"><string>system-ui</string></test><edit name="family" mode="assign" binding="strong"><string>Noto Sans</string></edit></match>
+            <match target="pattern"><test qual="any" name="family"><string>serif</string></test><edit name="family" mode="assign" binding="strong"><string>Noto Serif</string></edit></match>
+            <match target="pattern"><test qual="any" name="family"><string>monospace</string></test><edit name="family" mode="assign" binding="strong"><string>Noto Sans Mono</string></edit></match>
+          </fontconfig>
+          EOF
+          echo "FONTCONFIG_FILE=$RUNNER_TEMP/fonts.conf" >> "$GITHUB_ENV"
       - name: Assembler le site comme pour le déploiement
         run: |
           mkdir -p _site
