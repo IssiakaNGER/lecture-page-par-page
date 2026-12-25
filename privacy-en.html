@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#075e54">
+  <meta name="description" content="Privacy in Lecture page par page: no data is sent; your books and your progress stay on your device.">
+  <title>Privacy — Lecture page par page</title>
+  <link rel="icon" href="icons/icon-192.png" type="image/png">
+  <style>
+    :root { --green:#075e54; --cream:#faf7f0; --ink:#1d2a27; --muted:#4f6059; --border:#e2ddd0; }
+    * { box-sizing: border-box; }
+    body { margin:0; background:var(--cream); color:var(--ink);
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    main { max-width: 720px; margin: 0 auto; padding: 24px 18px 48px; line-height: 1.65; }
+    h1 { color: var(--green); font-size: 1.5rem; }
+    h2 { color: var(--green); font-size: 1.1rem; margin-top: 28px; }
+    a { color: var(--green); font-weight: 600; }
+    .back { display:inline-block; margin-bottom: 8px; }
+    .card { background:#fff; border:1px solid var(--border); border-radius:16px; padding:16px 18px; }
+    footer { color: var(--muted); font-size: .9rem; margin-top: 36px; }
+  </style>
+</head>
+<body>
+<main>
+  <a class="back" href="./">‹ Back to the app</a> · <a href="privacy.html">Version française</a>
+  <h1>Privacy</h1>
+  <div class="card">
+    <p><strong>In short: this app sends no data.</strong>
+    There is no account, no data server, no advertising, no tracking,
+    and no usage statistics.</p>
+  </div>
+
+  <h2>What is stored, and where</h2>
+  <p>The documents you import (PDF, Word, text, Markdown, page images), their reading pages when the format produces them, your progress (pages read, pages to reread,
+  last page) and your named bookmarks are stored <strong>only on your device</strong>,
+  in your browser's local database (IndexedDB). They are never
+  sent to the app's author or to any third party. Your display
+  preference (Light, Sepia or Night), your language preference
+  (French or English), the date of your last
+  backup and the number of marked pages and bookmarks at the time
+  of that export (to remind you to make a new one when your
+  progress has moved on a good deal) are also remembered locally, on
+  your device.
+  The used space shown in the library is estimated locally
+  by your browser; that calculation sends nothing.</p>
+
+  <h2>What is hosted online</h2>
+  <p>Only the app's <strong>code</strong> is hosted, on
+  GitHub Pages, so that your browser can download it and
+  install it. Your books are not there. As with any website,
+  the host may see the technical requests made to download the
+  code; the app itself sends it nothing else.</p>
+
+  <h2>Searching within a document</h2>
+  <p>Full-text search happens <strong>entirely on your
+  device</strong>. For a PDF, the text extracted to index the
+  document stays in memory for as long as you are viewing it. For
+  converted formats (text, Markdown, Word), the reading pages
+  produced on import are stored locally, like the document
+  itself, so the book can be reopened offline. Nothing is sent
+  anywhere. Bookmarks, for their part, are stored locally like your
+  progress.</p>
+  <p>Markdown/Word conversion happens entirely on your device.
+  The conversion modules are part of the app's code and
+  are loaded only when you import the format concerned; no
+  document is sent to them remotely. External resources
+  contained in a document (remote images or links) are
+  never loaded automatically.</p>
+
+  <h2>Backups</h2>
+  <p>The "Export progress" feature creates a small JSON file
+  on your device, without the documents, containing your marked pages, your bookmarks, the format and the digital fingerprint (SHA-256) of each document, calculated on your device to match the progress to the right document when restoring. You choose where to keep it
+  and who to share it with. Importing reads that file locally.</p>
+  <p>The "Export a full backup (with the documents)" feature creates, only if you
+  ask for it, a ZIP file containing the documents you choose,
+  with their progress and their bookmarks. <strong>This file contains your
+  documents themselves, in plain form, with no password</strong>: keep it in
+  a safe place, like the original documents. It is created entirely on your
+  device, with nothing sent anywhere, and restoring it also happens locally.
+  The dates of your last backups are remembered locally.</p>
+
+  <h2>Deleting your data</h2>
+  <p>Deleting a document in the app erases the document, its reading pages, its
+  progress and its bookmarks from the device. Clearing the site's data in your
+  browser settings, or uninstalling the app, erases
+  <strong>all</strong> your books, all your progress and all your bookmarks. Remember to
+  export a backup (progress or full) before changing phones.</p>
+
+  <h2>Source code</h2>
+  <p>The app is open source (MIT licence): you can check
+  for yourself what it does on
+  <a href="https://github.com/IssiakaNGER/lecture-page-par-page">GitHub</a>.</p>
+
+  <footer>Lecture page par page · v1.7.0 · Last updated: December 25, 2026.</footer>
+</main>
+</body>
+</html>

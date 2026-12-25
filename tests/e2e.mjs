@@ -25,8 +25,13 @@ await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const BASE = `http://127.0.0.1:${server.address().port}/`;
 
 const browser = await puppeteer.launch({executablePath:CHROME, headless:'new',
-  args:['--no-sandbox','--disable-dev-shm-usage']});
+  args:['--no-sandbox','--disable-dev-shm-usage','--lang=fr-FR']});
 const page = await browser.newPage();
+// Suite gardée en français (v1.7.0) : navigateur fr-FR simulé.
+await page.evaluateOnNewDocument(()=>{
+  Object.defineProperty(navigator,'language',{get:()=>'fr-FR',configurable:true});
+  Object.defineProperty(navigator,'languages',{get:()=>['fr-FR','fr'],configurable:true});
+});
 const errors = [];
 page.on('console', m=>{ if (m.type()==='error') errors.push(m.text()); });
 page.on('pageerror', e=>errors.push(String(e)));

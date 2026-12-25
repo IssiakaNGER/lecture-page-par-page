@@ -26,8 +26,11 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <script>
-    // Thème appliqué avant le premier rendu (pas de flash) :
-    // préférence mémorisée, sinon réglage système.
+    // Thème et langue appliqués avant le premier rendu (pas de
+    // flash) : préférences mémorisées, sinon réglages système.
+    // Langue : choix manuel prioritaire ; au tout premier
+    // lancement, langue du navigateur (en… → anglais, sinon
+    // français) ; un lecteur existant sans choix reste en français.
     (function () {
       try {
         var t = localStorage.getItem('lppp-theme');
@@ -36,6 +39,19 @@
         }
         document.documentElement.dataset.theme = t;
       } catch (e) { document.documentElement.dataset.theme = 'light'; }
+      try {
+        var lang = localStorage.getItem('lppp-lang');
+        if (lang !== 'fr' && lang !== 'en') {
+          var prior = ['lppp-theme', 'lppp-install-help-dismissed',
+            'lppp-last-backup-at', 'lppp-last-complete-backup-at']
+            .some(function (k) { return localStorage.getItem(k) !== null; });
+          lang = prior ? 'fr'
+            : ((navigator.language || '').toLowerCase().indexOf('en') === 0 ? 'en' : 'fr');
+        }
+        document.documentElement.lang = lang;
+        document.documentElement.dir = 'ltr';
+        document.documentElement.dataset.lang = lang;
+      } catch (e) { document.documentElement.lang = 'fr'; }
     })();
   </script>
   <link rel="stylesheet" href="styles.css">
@@ -61,6 +77,14 @@
         <button class="chip" data-theme-choice="light" type="button" data-i18n="themeClair">☀ Clair</button>
         <button class="chip" data-theme-choice="sepia" type="button" data-i18n="themeSepia">📜 Sépia</button>
         <button class="chip" data-theme-choice="night" type="button" data-i18n="themeNuit">🌙 Nuit</button>
+      </span>
+    </div>
+
+    <div class="theme-row library-theme library-lang">
+      <span class="session-label" data-i18n="langue">Langue</span>
+      <span class="theme-segmented" role="group" aria-label="Choix de la langue" data-i18n-aria="langueChoix">
+        <button class="chip" data-lang-choice="fr" type="button" aria-pressed="true" data-i18n="langueFrancais">Français</button>
+        <button class="chip" data-lang-choice="en" type="button" aria-pressed="false" data-i18n="langueAnglais">English</button>
       </span>
     </div>
 
@@ -122,9 +146,9 @@
     <footer class="app-footer">
       <p id="storage-note" data-i18n="storageNoteDefault">Documents, progression et signets sont sauvegardés automatiquement sur cet appareil.</p>
       <p class="footer-links">
-        <span><span data-i18n="appNameVersion">Lecture page par page · </span><span id="app-version">v1.6.3</span></span>
+        <span><span data-i18n="appNameVersion">Lecture page par page · </span><span id="app-version">v1.7.0</span></span>
         <button id="btn-share" class="btn btn-ghost footer-share" type="button" data-i18n="partager">↗ Partager</button>
-        <a href="privacy.html" data-i18n="confidentialite">Confidentialité</a>
+        <a id="privacy-link" href="privacy.html" data-i18n="confidentialite">Confidentialité</a>
         <a href="https://github.com/IssiakaNGER/lecture-page-par-page/issues" target="_blank" rel="noopener noreferrer" data-i18n="donnerRetour">Donner un retour</a>
         <a href="https://github.com/IssiakaNGER/lecture-page-par-page" target="_blank" rel="noopener noreferrer" data-i18n="codeSource">Code source (open source, MIT)</a>
       </p>

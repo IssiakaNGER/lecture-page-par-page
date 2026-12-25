@@ -1,4 +1,4 @@
-// Lecture page par page — v1.6.3 publique, 100 % locale.
+// Lecture page par page — v1.7.0 publique, 100 % locale.
 // Les documents et la progression vivent dans IndexedDB, sur l'appareil.
 // Aucune donnée n'est envoyée sur le réseau.
 
@@ -22,9 +22,9 @@ const STANDARD_FONT_URL = new URL('./vendor/standard_fonts/', import.meta.url).h
    variable {count}. Repli : langue courante, puis français,
    puis la clé elle-même (le contrôle de parité des tests
    empêche toute clé manquante ou inutilisée).
-   L'anglais (v1.7.0) ajoutera son dictionnaire et un sélecteur
-   explicite ; l'arabe viendra ensuite, en projet RTL séparé.
-   Aucun sélecteur visible dans cette version.
+   L'anglais (v1.7.0) ajoute son dictionnaire complet et un
+   sélecteur explicite Français / English dans la bibliothèque ;
+   l'arabe viendra ensuite, en projet RTL séparé.
    ============================================================ */
 
 const FR = {
@@ -259,6 +259,10 @@ const FR = {
   "laRestaurationAEchoueTaBibliothequeEst": "La restauration a échoué. Ta bibliothèque est intacte.",
   "laSauvegardeNeContenaitAucunDocumentExploitable": "<p>La sauvegarde ne contenait aucun document exploitable.</p>",
   "laSuppressionAEchoueLeDocumentEst": "La suppression a échoué : le document est toujours là.",
+  "langue": "Langue",
+  "langueAnglais": "English",
+  "langueChoix": "Choix de la langue",
+  "langueFrancais": "Français",
   "leRenommageAEchoueRienNA": "Le renommage a échoué : rien n'a changé.",
   "lectureDuSommaireDuDocument": "Lecture du sommaire du document…",
   "lectureDuTexteEnCours": "Lecture du texte en cours…",
@@ -629,10 +633,639 @@ const FR = {
   "zoomPercent": "{percent} %"
 };
 
+const EN = {
+  "aLaPage": "to page ",
+  "aLire": "To read",
+  "aRelire": "🔖 To reread",
+  "aRelireMeta": "to reread",
+  "addHint": "PDF, Word, text, Markdown, or several images that form a single book, in natural name order (1, 2, 10…). Everything stays on this device; nothing is sent to the Internet.",
+  "affichage": "Display",
+  "affichageClair": "Light display",
+  "affichageNuit": "Night display",
+  "affichageSepia": "Sepia display",
+  "agrandir": "Zoom in",
+  "ajoutDe": "Adding “{label}”…",
+  "ajouterDocument": "Add a document",
+  "ajouterDocumentBouton": "＋ Add a document",
+  "ajouterUnSignet": "📌 Bookmark",
+  "ajouterUnSignetTitre": "Add a bookmark",
+  "aller": "Go",
+  "allerALaPage": "{title}, go to page {page}.{excerptText}",
+  "annuler": "Cancel",
+  "annulerCreation": "Cancel creation",
+  "annulerRecherche": "Cancel search",
+  "annulerRestauration": "Cancel restore",
+  "appNameVersion": "Lecture page par page · ",
+  "applicationCachesEtCopieTemporaireDuNavigateur": "App, caches and temporary browser copy: about {size}",
+  "applicationEtCachesEnviron": "App and caches: about {size}",
+  "applicationEtCachesInclusDansLEstimation": "App and caches are included in the browser estimate.",
+  "applicationEtCachesNonMesurablesDansCe": "App and caches: not measurable in this browser (a few megabytes in general).",
+  "applicationInstalleeBonneLecture": "App installed. Happy reading!",
+  "arabeEnImageNonRecherchable": "This document contains no Arabic text the app can read: its Arabic may be in images. Search covers the rest of the text; bookmarks and “to reread” pages remain available.",
+  "arreterSession": "Stop the session",
+  "aucunDocumentChoisiCocheAuMoinsUn": "No document chosen: tick at least one document.",
+  "aucunDocumentChoisiRestauration": "No document chosen: tick at least one document to restore.",
+  "aucunDocumentRestaure": "<p>No document restored.</p>",
+  "aucunResultatPourDansCeDocument": "No results for “{query}” in this document.",
+  "aucunSignetNeCorrespondAEssaieUn": "No bookmark matches “{query}”. Try another keyword, or clear the search to see all bookmarks.",
+  "aucunSignetPourLInstantOuvreUne": "No bookmarks yet. Open an important page, then use “📌 Bookmark” to find it again in one tap.",
+  "aucunePageARelireMarqueUnePage": "No “to reread” pages. Mark a page with the “🔖 Mark to reread” button to find it here.",
+  "aucunePageNeContientEssaieUnMot": "No page contains “{query}”. Try a shorter word or one without accents.",
+  "aucunePageNeContientEtUnePartie": "No page contains “{query}”, and some of this document's Arabic seems to be made of glyphs with no Unicode mapping, so it cannot be searched. Bookmarks and “to reread” pages remain available.",
+  "aucunePageNeContientLesVoyellesHarakat": "No page contains “{query}”. Vowel marks (harakat) are already ignored: try a shorter word, or another form of the word.",
+  "aucuneSauvegardeCompleteExporteePourLeMoment": "No full backup exported yet.",
+  "aucuneSauvegardeExporteePourLeMoment": "No backup exported yet.",
+  "aucuneSauvegardeExporteePourLeMomentSi": "⚠️ No backup exported yet: if this device is lost or reset, your progress will be too. Exporting takes a few seconds.",
+  "backupCompleteText": "<strong>Full backup</strong>: a ZIP file with the documents you choose, their progress and their bookmarks. On a new device, everything comes back at once, without re-importing books one by one.",
+  "backupExportHint": "Tick the documents to include in the backup.",
+  "backupMetaPagesLues": {
+    "one": "{count} page read",
+    "other": "{count} pages read"
+  },
+  "backupMetaPagesLuesSauvegarde": {
+    "one": "{count} page read in the backup",
+    "other": "{count} pages read in the backup"
+  },
+  "backupProgressText": "<strong>Progress backup</strong>: a small file with your read pages and bookmarks, to import on another phone or browser and find your place again. The documents themselves are not in it: re-import them first, and the progress attaches to the exact document thanks to its fingerprint.",
+  "backupWarning": "⚠️ This file contains your documents themselves, with your progress and bookmarks. Keep it somewhere safe, like the original documents. It is not sent anywhere: you choose where to keep it.",
+  "bibliothequeRetour": "‹ Library",
+  "bookmarkFilterPlaceholder": "A keyword from the bookmark name…",
+  "bookmarkNamePlaceholder": "E.g. Dosage, What to do…",
+  "carteBouton": "▦ Map",
+  "ceDocumentNeContientPasDeSommaire": "This document has no built-in table of contents. Your bookmarks can serve as your personal contents.",
+  "ceDocumentNeContientPasDeTexte": "This document contains no searchable text. Bookmarks and “to reread” pages remain available to find your important places.",
+  "ceDocumentVientDEtreSupprime": "This document has just been deleted.",
+  "ceDocumentWordContientTropDImages": "This Word document contains too many images to convert safely. Convert it to PDF to add it.",
+  "ceFichierDocxEstIllisibleVerifieQu": "this .docx file is unreadable: check that it opens in Word, then export it again",
+  "ceFichierEstTropGrosPourEtre": "This file is too big to be a full backup (maximum 1 GB).",
+  "ceFichierNEstPasDuTexte": "this file is not text despite its extension: check the extension or export it again in the right format",
+  "ceFichierNEstPasUneSauvegarde": "this file is not a Lecture page par page full backup",
+  "ceFichierPorteLExtensionPdfMais": "this file has the .pdf extension but is not a real PDF: check the extension or export it again in the right format",
+  "ceLivreEstComposeDImagesDe": "This book is made of page images: it contains no searchable text. Bookmarks, the map and “to reread” pages remain available to find your important places.",
+  "ceLotDImages": "this set of images",
+  "ceLotDImagesEstTropGros": "This set of images is too big ({size}, maximum {maxSize}).",
+  "ceNavigateurNeSaitPasDecompresserCette": "this browser cannot decompress this backup",
+  "ceZipNeContientPasDeManifeste": "this ZIP contains no manifest: it is not a Lecture page par page full backup",
+  "cesDocumentsDeLaSauvegardeNeSont": "<p>📚 These backup documents are not in your library yet (or not in a compatible edition: different format, pagination or page count). Import the exact document first, then import the backup again:</p><ul>",
+  "cetteImageSembleCorrompueOuSonExtension": "this image seems corrupted, or its extension does not match its content: check the file or export it again",
+  "cettePageImageEstIllisible": "<p dir=\"auto\">This page image is unreadable.</p>",
+  "cettePageNAPasPuS": "This page could not be displayed.",
+  "cetteSauvegardeContientTropDeDocumentsPour": "This backup contains too many documents to import.",
+  "cetteSauvegardeVientDUneVersionPlus": "this backup comes from a newer version of the app. Update the app, then try again",
+  "chargementPage": "Loading the page…",
+  "cheminDangereuxDansLaSauvegarde": "dangerous path in the backup",
+  "cheminInattenduDansLaSauvegarde": "unexpected path in the backup: {path}",
+  "codeSource": "Source code (open source, MIT)",
+  "commentCaMarche": "How it works",
+  "confidentialite": "Privacy",
+  "consultation": "Reference",
+  "contientDesDonneesBinairesCeNEst": "“{name}” contains binary data: it is not readable text.",
+  "contientDesMacrosEnregistreUneCopieDocx": "“{fileName}” contains macros: save a .docx copy without macros, or a PDF.",
+  "contientTropDElementsPourEtreConverti": "“{fileName}” contains too many elements ({count}) to convert safely.",
+  "contientTropDeTexteAConvertirMillions": "“{fileName}” contains too much text to convert ({chars} million characters, maximum 12). Convert it to PDF to add it.",
+  "continuerLecture": "Keep reading",
+  "copieCeLien": "Copy this link: {url}",
+  "copieTemporaireDuNavigateurEnvironAncienneCopie": "Temporary browser copy: about {size} (an old copy of the documents; it will disappear by itself).",
+  "creationAnnuleeAucunFichierDeSauvegardeCree": "Creation cancelled: no backup file was created.",
+  "creeeLe": ", created on {date}",
+  "creerSauvegardeComplete": "Create the full backup",
+  "dAccord": "OK",
+  "deLaPage": "From page ",
+  "dejaDansTaBibliothequeProgressionActuelleGardee": "<p>📚 Already in your library, current progress kept:</p><ul>",
+  "dejaPresentMaisEditionIncompatibleFormatPaginati": "Already present but incompatible edition (different format, pagination or pages): it will not be touched",
+  "dejaPresentsNonReimportes": {
+    "one": "already present, not re-imported: {titles}",
+    "other": "already present, not re-imported: {titles}"
+  },
+  "deleteHint": "The document, its progress and its bookmarks will be erased from this device.",
+  "demarquer": "↩ Unmark",
+  "demarquerPlage": "Unmark the range",
+  "dernierePageBravo": "Last page of the book. Well done! ",
+  "dernierePageDuLivreBravo": "Last page of the book. Well done! 🎉",
+  "derniereSauvegardeComplete": "✓ Last full backup: {date}.",
+  "derniereSauvegardeDeLaProgression": "✓ Last progress backup: {date}.",
+  "derniereSauvegardeElleDateDePlusD": "⚠️ Last backup: {date} — it is more than a month old. Consider exporting a new one.",
+  "derniereSauvegardeTaProgressionABienAvance": "💾 Last backup: {date}. Your progress has moved on a lot since then ({progress} more marked pages or bookmarks): consider exporting a new backup.",
+  "docMetaARelire": " · {count} to reread",
+  "docMetaPagesLues": {
+    "one": "{count} page read of {total} · {percent}%",
+    "other": "{count} pages read of {total} · {percent}%"
+  },
+  "docMetaPagesRestantes": {
+    "one": "{count} page left",
+    "other": "{count} pages left"
+  },
+  "document": "Document",
+  "documentEtPagesFerme": "“{title}” ({pluralText})",
+  "documentEtPagesPoids": "“{title}” ({pluralText} · about {size})",
+  "documentIllisibleDansLaSauvegarde": "unreadable document in the backup",
+  "documentIntrouvable": "Document not found",
+  "documentIntrouvablePoint": "Document not found.",
+  "documentRecommenceToutesLesPagesSontA": "Document restarted: every page is to read again. Happy rereading!",
+  "documentRenomme": "Document renamed.",
+  "documentSupprime": "Document deleted.",
+  "documentsAjoutesBibliotheque": {
+    "one": "{count} document added to your library",
+    "other": "{count} documents added to your library"
+  },
+  "documentsChoisisPoids": {
+    "one": "{count} document chosen · Backup size: about {size}",
+    "other": "{count} documents chosen · Backup size: about {size}"
+  },
+  "documentsEnviron": "Documents: about {size}",
+  "documentsNonRestaures": " Documents not restored:</p><ul>",
+  "documentsRefusesSauvegardeCorrompueOuModifieeRie": "<p>⚠️ Documents refused (corrupted or modified backup); nothing was written for them:</p><ul>",
+  "documentsRestauresAvecLeurProgression": "<p>✅ Documents restored with their progress:</p><ul>",
+  "donneesTronqueesPour": "truncated data for {name}",
+  "donnerRetour": "Give feedback",
+  "donneraitPagesDeLectureMaximumConvertisLe": "“{fileName}” would make {count} reading pages (maximum {MAX_DERIVED_PAGES}). Convert it to PDF to add it.",
+  "ecrisUnMotOuUneExpressionPar": "Write a word or a phrase, for example “dosage”.",
+  "ecrisUnNumeroDePageValide": "Write a valid page number.",
+  "effacer": "Clear",
+  "empreinteDEnsembleIncoherentePour": "overall fingerprint mismatch for “{title}”",
+  "empreinteDuDocumentIncoherentePour": "document fingerprint mismatch for “{title}”",
+  "empreinteIncoherentePourUnFichierDeSauvegarde": "fingerprint mismatch for a file in “{title}” (corrupted or modified backup)",
+  "enTeteLocalIncoherentPour": "inconsistent local header for {name}",
+  "enregistrer": "Save",
+  "enregistrerSignet": "📌 Save the bookmark",
+  "entreesSommaire": {
+    "one": "{count} entry in the document's table of contents.",
+    "other": "{count} entries in the document's table of contents."
+  },
+  "espaceUtiliseCalcul": "Space used on this device: calculating…",
+  "espaceUtiliseSurCetAppareilEnviron": "Space used on this device: about {size}",
+  "espaceUtiliseSurCetAppareilEnvironPour": "Space used on this device: about {size} for your documents",
+  "estChiffreOuProtegeParUnMot": "“{fileName}” is encrypted or password-protected: remove the protection, then try again.",
+  "estIllisibleSurCetAppareilSauvegardeAnnulee": "“{title}” is unreadable on this device: backup cancelled.",
+  "estProtegeParUnMotDePasse": "“{fileName}” is password-protected: remove the protection, then try again.",
+  "estTropComplexePourEtreConvertiEn": "“{fileName}” is too complex to convert safely. Convert it to PDF to add it.",
+  "estTropGrandeEnPixelsPourEtre": "“{name}” is too large in pixels ({width}×{height}) to read comfortably.",
+  "estTropGrosMaximum": "“{name}” is too big ({size}, maximum {maxSize}).",
+  "estTropGrosPourUnDocumentWord": "“{name}” is too big for a Word document ({size}, maximum {maxSize}). Convert it to PDF to add it.",
+  "estTropGrosPourUnFichierTexte": "“{name}” is too big for a text file ({size}, maximum {maxSize}).",
+  "estTropGrosPourUneSauvegardeComplete": "“{name}” is too big for a full backup.",
+  "estTropGrosseMaximumParImage": "“{name}” is too big ({size}, maximum {maxSize} per image).",
+  "estTropVolumineuxUneFoisDecompressePour": "“{fileName}” is too large once decompressed to convert safely.",
+  "estUnDocxIllisibleVerifieQuIl": "“{fileName}” is an unreadable .docx: check that it opens in Word, then export it again.",
+  "estVideOctet": "“{name}” is empty (0 bytes).",
+  "etLeLivreEstTermineBravo": "And the book is finished. Well done!",
+  "exporterProgression": "⬇ Export progress",
+  "exporterSauvegardeComplete": "⬇ Export a full backup (with the documents)",
+  "fermer": "Close",
+  "fermerSansCreer": "Close without creating",
+  "fermerSansRestaurer": "Close without restoring",
+  "fermerSurlignage": "Close the search highlighting",
+  "fichierCorrompuDansLaSauvegarde": "corrupted file in the backup: {name}",
+  "fichierEnDoubleDansLaSauvegarde": "duplicate file in the backup",
+  "fichierTropGrosSauvegarde": "This file is too big to be a backup (maximum 10 MB).",
+  "fichierTropPetitPourEtreUneSauvegarde": "file too small to be a full backup",
+  "fichierVide": "“{name}” is empty (0 bytes)",
+  "fichiersIncoherentsPour": "inconsistent files for “{title}”",
+  "formatDocument": "Document",
+  "formatDocx": "Word",
+  "formatImages": "Images",
+  "formatMd": "Markdown",
+  "formatNonPrisEnChargeAcceptesPdf": "unsupported format (accepted: PDF, page images, .txt text, .md Markdown, .docx Word)",
+  "formatPdf": "PDF",
+  "formatTxt": "Text",
+  "garderProgressionActuelle": "Keep my current progress",
+  "gotoSurTotal": "of {total}",
+  "ilNeResteAucunePageARelire": "There are no “to reread” pages left. ",
+  "imageExterneNonChargee": "🖼 {alt} (external image not loaded)",
+  "imageExterneNonChargeeSansAlt": "🖼 (external image not loaded)",
+  "imagesIncoherentesPour": "inconsistent images for “{title}”",
+  "imagesRegroupeesEnUnSeulLivreDans": "{numPages} images grouped into a single book, in natural name order",
+  "imagesUnSeulLivre": "{count} images (a single book)",
+  "importDeLaSauvegarde": "Backup import",
+  "importerSauvegarde": "Import a backup",
+  "importerSauvegardeBouton": "⬆ Import a backup",
+  "impossibleDAjouter": "could not add “{label}”",
+  "impossibleDAjouterReessaieOuVerifieQue": "Could not add “{fileName}”. Try again, or check that the file opens in another PDF reader.",
+  "impossibleDEnregistrerLaPlageLeStockage": "Could not save the range: the device storage may be full. Your previous progress is intact.",
+  "impossibleDEnregistrerLeSignetLeStockage": "Could not save the bookmark: the device storage may be full. Nothing has changed.",
+  "impossibleDEnregistrerLeStockageDeL": "Could not save: the device storage may be full. Your previous progress is intact.",
+  "impossibleDOuvrirReessaieSiLeProbleme": "Could not open “{title}”. Try again; if the problem persists, delete the document (progress and bookmarks will be lost) and import it again.",
+  "impossibleDePreparerLaSauvegardeCompleteReessaie": "Could not prepare the full backup. Try again.",
+  "impossibleDeRecommencerLeStockageDeL": "Could not restart: the device storage may be full. Your progress is intact.",
+  "impossibleDeSupprimerLeSignetRienN": "Could not delete the bookmark. Nothing has changed.",
+  "inclureDansSauvegarde": "Include {title} in the full backup",
+  "installHelpAndroidAutre": "To install the app, open this address in <strong>Chrome</strong>, then menu <strong>⋮ → Install app</strong>. After that, it works even without a connection.",
+  "installHelpDefault": "In Chrome on Android, tap the <strong>⋮</strong> menu, then <strong>“Install app”</strong> or <strong>“Add to Home screen”</strong>. After that, the app works even without a connection.",
+  "installHelpDesktop": "In Chrome or Edge, click the <strong>“Install”</strong> icon in the address bar, or menu <strong>⋮ → Install Lecture page par page</strong>. On your phone, open this same address in Chrome (Android) or Safari (iPhone).",
+  "installHelpIos": "In Safari, tap the <strong>Share</strong> button, then <strong>“Add to Home Screen”</strong>. After that, the app works even without a connection.",
+  "installerApplication": "Install the app",
+  "keyboardHint": "Keyboard: ← → to change page, Enter to mark as read, F for full screen, Ctrl+F to search.",
+  "lArabeDeCeDocumentNEst": "This document's Arabic is not text the app can read: it seems to be made of special glyphs with no Unicode mapping, so it cannot be searched. Bookmarks and “to reread” pages remain available.",
+  "lExportAEchoueReessaie": "The export failed. Try again.",
+  "lImportDeLaSauvegardeAEchoue": "The backup import failed. Try again, or check the file.",
+  "laBaseLocaleEstBloqueeParUn": "The local database is blocked by another tab: close the app's other tabs, then try again.",
+  "laCreationDeLaSauvegardeCompleteA": "Creating the full backup failed. Try again.",
+  "laRechercheCouvreToutLeDocumentSans": "Search covers the whole document, ignoring accents and case.",
+  "laRestaurationAEchouePourCesDocuments": "<p>⚠️ The restore failed for these documents (storage may be full) — their current progress is intact. Free up space, then import the backup again:</p><ul>",
+  "laRestaurationAEchoueTaBibliothequeEst": "The restore failed. Your library is intact.",
+  "laSauvegardeNeContenaitAucunDocumentExploitable": "<p>The backup contained no usable document.</p>",
+  "laSuppressionAEchoueLeDocumentEst": "Deletion failed: the document is still there.",
+  "langue": "Language",
+  "langueAnglais": "English",
+  "langueChoix": "Language choice",
+  "langueFrancais": "Français",
+  "leRenommageAEchoueRienNA": "Renaming failed: nothing has changed.",
+  "lectureDuSommaireDuDocument": "Reading the document's table of contents…",
+  "lectureDuTexteEnCours": "Reading the text…",
+  "lectureDuTexteEnCoursLesResultats": "Reading the text… results will arrive as soon as it finishes.",
+  "lecturePageParPage": "Lecture page par page",
+  "lectureRetour": "‹ Reading",
+  "lectureTexteRecherche": "Reading the text for search",
+  "legendALire": " To read (",
+  "legendARelire": " To reread (",
+  "legendLues": " Read (",
+  "lesAnciensFormatsOfficeBinairesNeSont": "old binary Office formats are not supported: convert the file to PDF",
+  "lienCopiePartageLeAQuiTu": "Link copied: share it with anyone you like!",
+  "livreTermineToast": "Book finished 🎉 Every page is read. Mark a page “Mark to reread” if you want to see it again.",
+  "livreTermineToutesLesPagesSontLues": "Book finished 🎉 Every page is read. Well done!",
+  "lue": "✓ Read",
+  "manifesteDeLaSauvegarde": "backup manifest",
+  "manifesteDeSauvegardeIllisible": "unreadable backup manifest",
+  "manifesteDeSauvegardeIncoherent": "inconsistent backup manifest",
+  "manifesteDeSauvegardeTropGros": "backup manifest too big",
+  "marquerARelire": "🔖 Mark to reread",
+  "marquerCommeLue": "✓ Mark as read",
+  "marquerCommeLues": "✓ Mark as read",
+  "marquerPlage": "Mark a range…",
+  "marquerPlageTitre": "Mark a range of pages",
+  "masquerAideInstallation": "Hide the install help",
+  "metaDescription": "Read your big books page by page — PDF, Word, text, Markdown, photographed pages — mark each page as read, add named bookmarks and search the document. Free, no account, offline: everything stays on your device.",
+  "methodeDeCompressionZipNonPriseEn": "unsupported ZIP compression method",
+  "miseEnFormeWordSimplifieePourLa": "Word formatting simplified for reading (faithful content, not a facsimile)",
+  "modifierLeSignet": "📌 Edit the bookmark",
+  "modifierLeSignetTitre": "Edit the bookmark",
+  "moduleLectureIndisponible": "The reading module could not load. Check your connection (needed the first time), then try again.",
+  "moduleMarkdownIndisponible": "The Markdown module could not load. Check your connection (needed the first time), then try again.",
+  "moduleWordIndisponible": "The Word module could not load. Check your connection (needed the first time), then try again.",
+  "nAPasPuEtreDecodeeComme": "“{name}” could not be decoded as an image.",
+  "nEstPasDuTexte": "“{title}” is not text",
+  "nEstPasUnDocumentWordDocx": "“{fileName}” is not a valid Word .docx document.",
+  "nEstPasUnPdfLisibleFichier": "“{fileName}” is not a readable PDF (corrupted or incomplete file).",
+  "nEstPasUnVraiDocumentWord": "“{title}” is not a real Word document",
+  "nEstPasUnVraiPdf": "“{title}” is not a real PDF",
+  "neContientAucunTexteALire": "“{name}” contains no text to read.",
+  "nomDuSignet": "Bookmark name",
+  "nouveauDansTaBibliotheque": "New in your library",
+  "nouveauTitre": "New title",
+  "nouvelleVersionDisponible": "✨ New version available",
+  "occurrencesMeta": {
+    "one": "{count} occurrence",
+    "other": "{count} occurrences"
+  },
+  "ogDescription": "Add a big document (PDF, Word, text, Markdown, page images), read one page at a time, mark it as read and always pick up in the right place. Free, no account, offline.",
+  "ogLocale": "en_US",
+  "onboardingPrivacy": "🔒 <strong>No account, no server.</strong> Your documents, progress and bookmarks stay on this device, and everything works <strong>offline</strong>, on the train, the bus or the plane.",
+  "onboardingStep1": "<strong>Add your document</strong> — PDF, Word, text, Markdown or photographed pages: a Tafsir, a manual, an 800-page novel…",
+  "onboardingStep2": "<strong>Read one page at a time</strong>, then use “Mark as read”. Short sessions of 1, 3 or 5 pages when you have a moment.",
+  "onboardingStep3": "<strong>Always pick up in the right place</strong>: the app takes you back to the first unread page, and the book map shows your progress.",
+  "onboardingStep4": "<strong>Look things up in your reference documents</strong>: named bookmarks with keyword search, full-text search, “to reread” pages chained into a revision, two-finger pinch zoom on the page and an always-visible Contents button, to find a protocol or a manual in a few seconds.",
+  "onboardingTitle": "A big book should not be scary 📖",
+  "ouvertureDuDocument": "Opening the document…",
+  "page": "Page {page}",
+  "pageARelire": "page {page} · to reread",
+  "pageDejaARelire": "Page {page} is already marked “to reread”.",
+  "pageDemarquee": "Page {page} unmarked.",
+  "pageDemarqueeArret": "Page {page} unmarked. Session and revision stopped (range changed).",
+  "pageDuDocument": "Document page",
+  "pageEtatAria": "Page {page}, {pageStatusLabel}",
+  "pageIllisible": "<p dir=\"auto\">Unreadable page.</p>",
+  "pageImageManquantePour": "missing page image for “{title}”",
+  "pageLabel": "Page",
+  "pageMarqueeLue": "Page {page} marked as read.",
+  "pageMarqueeLueArret": "Page {page} marked as read. Session and revision stopped (range changed).",
+  "pageMeta": "page {page}",
+  "pageMiseARelire": "Page {page} marked “to reread”.",
+  "pageNumero": "Page {start}",
+  "pagePhotographiee": "Photographed page",
+  "pagePrecedente": "Previous page",
+  "pageSuivante": "Next page",
+  "pageSur": "“{title}” — page {currentPage} of {numPages}.",
+  "pageSurDe": "Page {currentPage} of {numPages} of {title}, {pageStatusLabel}",
+  "pageSurTitre": "Page {currentPage} of {numPages} — {title}",
+  "pageSurTitreSignet": "Page {page} of {numPages} — {title}",
+  "pageSurlignageIndisponibleSurCettePage": "” — page {page} (highlighting unavailable on this page)",
+  "pageTitle": "Lecture page par page — a big book, one page at a time",
+  "pageZoneDefilante": "Document page, scrollable area",
+  "pages": "Pages {start} – {end}",
+  "pagesARelire": "🔖 Pages to reread",
+  "pagesARelireBouton": "🔖 To reread ",
+  "pagesARelireCount": {
+    "one": "{count} page to reread.",
+    "other": "{count} pages to reread."
+  },
+  "pagesDeLectureIllisiblesPour": "unreadable reading pages for “{title}”",
+  "pagesDeLectureIncoherentesPour": "inconsistent reading pages for “{title}”",
+  "pagesDeLectureTropGrossesPour": "reading pages too big for “{title}”",
+  "pagesDemarquees": "Pages {start} to {end} unmarked.",
+  "pagesDemarqueesArret": "Pages {start} to {end} unmarked. Session and revision stopped (range changed).",
+  "pagesDeriveesAbsentesOuIncompletes": "derived pages missing or incomplete",
+  "pagesMarqueesLues": "Pages {start} to {end} marked as read.",
+  "pagesMarqueesLuesArret": "Pages {start} to {end} marked as read. Session and revision stopped (range changed).",
+  "pagesPhotographiees": "Photographed pages",
+  "partager": "↗ Share",
+  "pasAssezDePlace": "Not enough space on the device for {label} ({size}). Free up space, then try again.",
+  "pasAssezDePlaceDetail": "not enough space on the device for “{label}”",
+  "pasAssezDePlaceSurCetAppareil": "not enough space on this device to restore these documents (about {size} needed). Free up space, then import the backup again: nothing was started.",
+  "pasAssezDePlaceSurLAppareil": "Not enough space on the device for “{fileName}”. Free up space or delete a book, then try again.",
+  "pasDeSommaireIntegre": "This document has no built-in table of contents.",
+  "pasUneSauvegardeLecture": "This file is not a Lecture page par page backup.",
+  "pasUneSauvegardeProgression": "This file is not a progress backup.",
+  "petiteSession": "Short session",
+  "petiteSessionArretee": " Short session stopped.",
+  "petiteSessionLecture": "Short reading session",
+  "petiteSessionPages": {
+    "one": "Short session of {count} page. Happy reading!",
+    "other": "Short session of {count} pages. Happy reading!"
+  },
+  "pleinEcran": "⛶ Full screen",
+  "pluralDocument": {
+    "one": "{count} document",
+    "other": "{count} documents"
+  },
+  "pluralOctet": {
+    "one": "{count} byte",
+    "other": "{count} bytes"
+  },
+  "pluralPage": {
+    "one": "{count} page",
+    "other": "{count} pages"
+  },
+  "pluralRefus": {
+    "one": "{count} refusal",
+    "other": "{count} refusals"
+  },
+  "pluralSignet": {
+    "one": "{count} bookmark",
+    "other": "{count} bookmarks"
+  },
+  "plusTard": "Later",
+  "poidsDuDocument": "Document size: about {size}",
+  "premieresEntreesAffichees": " First 500 entries shown.",
+  "premieresPagesAffichees": " First 200 pages shown.",
+  "preparationDeLaSauvegarde": "Preparing the backup: {title}…",
+  "preparationDeLaSauvegardeComplete": "Preparing the full backup…",
+  "preparationSauvegardeComplete": "Preparing the full backup",
+  "preparationSauvegardeProgres": "Preparing the backup: {entryLabel}… {ratio}%",
+  "progressionDe": "Progress of {title}: {percent}%",
+  "progressionIncoherente": "inconsistent progress",
+  "progressionIncoherentePour": "inconsistent progress for “{title}”",
+  "progressionPour": "Progress for {title}",
+  "progressionRemplaceeParCelleDeLaSauvegarde": "<p>✅ Progress replaced by the backup's for:</p><ul>",
+  "progressionRestaureePour": "<p>✅ Progress restored for:</p><ul>",
+  "quitterPleinEcran": "✕ Exit",
+  "quitterRevision": "Quit the revision",
+  "rangeHint": "Useful to restore progress already made elsewhere, for example pages 1 to 18. Unmarking also removes the “to reread” marks in the range.",
+  "recharger": "Reload",
+  "rechercheInterrompueRelanceLaQuandTuVeux": "Search interrupted. Run it again when you want to redo it in full.",
+  "rechercher": "Search",
+  "rechercherBouton": "🔍 Search",
+  "rechercherDansDocument": "Search this document",
+  "rechercherSignets": "Search bookmarks",
+  "recommencer": "Restart",
+  "recommencerDocumentTitre": "Restart this document?",
+  "reduire": "Zoom out",
+  "refusDetail": "{pluralText}: {failures}",
+  "relireCesPages": "🔖 Reread these pages",
+  "relireCettePage": "🔖 Reread this page",
+  "relireDepuisLeDebut": "↺ Reread from the start",
+  "remplacerParSauvegarde": "Replace with the backup's",
+  "renommer": "Rename",
+  "renommerDocument": "Rename {title}",
+  "renommerDocumentTitre": "Rename the document",
+  "repertoireZipIncoherentFichierCorrompu": "inconsistent ZIP directory (corrupted file)",
+  "repertoireZipIntrouvableFichierCorrompuOuIncompl": "ZIP directory not found (corrupted or incomplete file)",
+  "reprendre": "Resume",
+  "reprendrePage": "Resume · page {page}",
+  "reprendrePageResume": "▶ Resume · page {page}",
+  "restartHint": "Every page will be unmarked (read and to reread) and you will start again at page 1. Your bookmarks are kept.",
+  "restauration": "Restoring: {title}…",
+  "restaurationAnnulee": "<p>⏹ Restore cancelled.",
+  "restaurationDeLaSauvegardeComplete": "Full backup restore",
+  "restaurationEchoueeStockagePeutEtrePleinCes": "<p>⚠️ Restore failed (storage may be full); these documents are unchanged. Free up space, then try again:</p><ul>",
+  "restaurationSauvegardeComplete": "Full backup restore",
+  "restaurerDocument": "Restore {title}",
+  "restaurerDocumentsChoisis": "Restore the chosen documents",
+  "restaurerSauvegardeComplete": "Restore a full backup",
+  "restoreAmbiguousLine": {
+    "one": "<li><strong>{title}</strong> ({count} page)</li>",
+    "other": "<li><strong>{title}</strong> ({count} pages)</li>"
+  },
+  "restoreDejaBibliotheque": {
+    "one": "Already in your library: {count} page read here, {bookmarksText}",
+    "other": "Already in your library: {count} pages read here, {bookmarksText}"
+  },
+  "restoreDocLine": {
+    "one": "<li><strong>{title}</strong> — {count} page marked, {bookmarksText}</li>",
+    "other": "<li><strong>{title}</strong> — {count} pages marked, {bookmarksText}</li>"
+  },
+  "restoreIntroSuite": ". Tick the documents to restore. For a document already in your library, your current progress is kept by default: nothing is overwritten without your choice.",
+  "restoreProgressLine": {
+    "one": "<li><strong>{title}</strong> — {count} page marked",
+    "other": "<li><strong>{title}</strong> — {count} pages marked"
+  },
+  "restoreProgressSignets": {
+    "one": ", {count} bookmark",
+    "other": ", {count} bookmarks"
+  },
+  "retourBibliotheque": "Back to the library",
+  "retrouverDocument": "Find in the document",
+  "revision": " · Revision {index}/{total}",
+  "revisionArretee": " Revision stopped.",
+  "revisionArreteeToutesLesPagesSontLues": "Revision stopped. Every page is read. Well done!",
+  "revisionArreteeTuReprendsTaLectureNormale": "Revision stopped. You resume your normal reading at page {page}.",
+  "revisionPageSurPageDuDocument": "🔖 Revision: page {index} of {total} (page {page} of the document)",
+  "revisionPagesARelire": {
+    "one": "Revision: {count} page to reread, one after another. Mark each page as read to move to the next.",
+    "other": "Revision: {count} pages to reread, one after another. Mark each page as read to move to the next."
+  },
+  "revisionPagesRelues": {
+    "one": "{count} page reread of {total}. ",
+    "other": "{count} pages reread of {total}. "
+  },
+  "revisionResteARelire": {
+    "one": "There is still {count} “to reread” page in this document. ",
+    "other": "There are still {count} “to reread” pages in this document. "
+  },
+  "revisionTerminee": "Revision finished 🎉",
+  "sauvegarde": "Backup",
+  "sauvegardeAncienneSansEmpreinteEtPlusieursLivres": "<p>❓ Old backup with no fingerprint, and several books share the same title and page count: there is no way to know which one to restore without risking a mistake. Temporarily rename the other copies, then import the backup again:</p><ul>",
+  "sauvegardeComplete": "Full backup",
+  "sauvegardeCompleteDe": "Full backup of {pluralText}",
+  "sauvegardeCompleteExporteeGardeLaEnLieu": "Full backup exported ({size}). Keep it somewhere safe!",
+  "sauvegardeCompleteInvalide": "Invalid full backup: {message}.",
+  "sauvegardeCompletePartielleExporteeGardeLaEn": "Partial full backup exported ({size}). Keep it somewhere safe!",
+  "sauvegardeCompleteSansDocumentExploitable": "full backup with no usable document",
+  "sauvegardeExporteeAttentionSansEmpreinteLaRestau": "Backup exported. Careful: {pluralText} with no fingerprint; restoring will match by title.",
+  "sauvegardeExporteeGardeLaPrecieusement": "Backup exported. Keep it safe!",
+  "sauvegardeJsonIllisible": "This file is not a valid backup (unreadable JSON).",
+  "sauvegardeProtegeeParMotDePasseNon": "password-protected backup not supported",
+  "sauvegardeTropGrosseUneFoisDecompresseeMaximum": "backup too big once decompressed (maximum 1 GB)",
+  "sauvegardeVersionPlusRecente": "This backup comes from a newer version of the app. Update the app, then try again.",
+  "sauvegardeZip64TropGrosseNonPriseEn": "ZIP64 backup too big, not supported",
+  "searchAriaOccurrences": {
+    "one": "{baseLabel}, search “{query}”, {count} highlighted occurrence",
+    "other": "{baseLabel}, search “{query}”, {count} highlighted occurrences"
+  },
+  "searchBannerBefore": "🔍 “",
+  "searchBannerOccurrences": {
+    "one": "” — {count} occurrence on this page",
+    "other": "” — {count} occurrences on this page"
+  },
+  "searchFailedPages": {
+    "one": " Careful: {count} unreadable page could not be searched.",
+    "other": " Careful: {count} unreadable pages could not be searched."
+  },
+  "searchHint": "100% local search, ignoring accents and case. For a PDF, the extracted text stays in memory; for other formats, the converted pages stay stored on this device. Nothing is sent.",
+  "searchInterrupted": {
+    "one": "Search interrupted after {count} page of {total}: partial results for “{query}”. Run the search again to redo it in full.",
+    "other": "Search interrupted after {count} pages of {total}: partial results for “{query}”. Run the search again to redo it in full."
+  },
+  "searchOccurrences": {
+    "one": "{count} occurrence",
+    "other": "{count} occurrences"
+  },
+  "searchOccurrencesSurPages": {
+    "one": " on {count} page for “{query}”.",
+    "other": " on {count} pages for “{query}”."
+  },
+  "searchPlaceholder": "A word or a phrase…",
+  "searchProgressPages": {
+    "one": "Reading the text for search: {count} page of {total}…",
+    "other": "Reading the text for search: {count} pages of {total}…"
+  },
+  "session": "Session: {done}/{target}",
+  "sessionArreteeTaProgressionEstGardee": "Session stopped. Your progress is kept.",
+  "sessionChip1": "1 page",
+  "sessionChip3": "3 pages",
+  "sessionChip5": "5 pages",
+  "sessionDePages": {
+    "one": "session of {count} page. Happy reading!",
+    "other": "session of {count} pages. Happy reading!"
+  },
+  "sessionPagesLues": {
+    "one": "{count} page read. ",
+    "other": "{count} pages read. "
+  },
+  "sessionPagesLuesTermine": {
+    "one": "{count} page read, and the book is finished. Well done!",
+    "other": "{count} pages read, and the book is finished. Well done!"
+  },
+  "sessionRelecturePages": {
+    "one": "Rereading session: {count} “to reread” page. Happy rereading!",
+    "other": "Rereading session: {count} “to reread” pages. Happy rereading!"
+  },
+  "sessionRestePages": {
+    "one": "Only {count} page left: ",
+    "other": "Only {count} pages left: "
+  },
+  "sessionTerminee": "Session finished 🎉",
+  "signet": ", bookmark {bookmarkName}",
+  "signetDeLaPageSupprime": "Bookmark on page {page} deleted.",
+  "signetEnregistreALaPage": "📌 Bookmark “{name}” saved on page {page}.",
+  "signetTitre": "Bookmark",
+  "signets": "📌 Bookmarks",
+  "signetsBouton": "Bookmarks ",
+  "signetsCarte": "📌 Bookmarks (",
+  "signetsCorrespondent": {
+    "one": "{count} bookmark of {total} matches “{query}”.",
+    "other": "{count} bookmarks of {total} match “{query}”."
+  },
+  "signetsDansDocument": {
+    "one": "{count} bookmark in this document.",
+    "other": "{count} bookmarks in this document."
+  },
+  "sommaireBouton": "☰ Contents",
+  "sommaireDuDocument": "☰ Document contents",
+  "storageNoteDefault": "Documents, progress and bookmarks are saved automatically on this device.",
+  "storageUsageNote": "Everything stays on this device. The browser counts this size within its own data, which is why the app does not appear separately in the Android list.",
+  "supprimer": "Delete",
+  "supprimerCeSignet": "Delete this bookmark",
+  "supprimerDocument": "Delete {title}",
+  "supprimerDocumentTitre": "Delete this document?",
+  "taBibliothequeEstVideRienASauvegarder": "Your library is empty: nothing to back up yet.",
+  "taProgressionEstProtegeeParTaDerniere": "✓ Your progress is protected by your last full backup of all your documents.",
+  "tagline": "A big book, one page at a time.",
+  "tailleDecompresseeIncoherentePourZipBombPossible": "inconsistent decompressed size for {name} (possible zip bomb)",
+  "tailleIncoherentePour": "inconsistent size for {name}",
+  "termineBadge": "✓ Finished",
+  "tesDocumentsTaProgressionEtTesSignets": "Your documents, progress and bookmarks are kept safely on this device.",
+  "texteDeLaPage": "Page text",
+  "themeAffichage": "Display theme",
+  "themeClair": "☀ Light",
+  "themeNameClair": " Light",
+  "themeNameNuit": " Night",
+  "themeNameSepia": " Sepia",
+  "themeNuit": "🌙 Night",
+  "themeSepia": "📜 Sepia",
+  "titreVideLeDocumentNAPas": "Empty title: the document was not renamed.",
+  "toutesLesPagesSontLues": "Every page is read",
+  "transactionIndexeddbAnnulee": "IndexedDB transaction cancelled",
+  "transactionIndexeddbEchouee": "IndexedDB transaction failed",
+  "tropDImagesEnUneFoisMaximum": "Too many images at once (maximum 1,000 images, one per page).",
+  "tropDeFichiersDansLaSauvegardeMaximum": "too many files in the backup (maximum {ZIP_MAX_ENTRIES})",
+  "tuReprendrasALaPageReposeToi": "You will pick up at page {page}. Rest well; the book is waiting for you.",
+  "tuReprendrasTaLectureNormaleALa": "You will resume your normal reading at page {page}.",
+  "twitterDescription": "A big book, one page at a time. Mark, resume, move forward — offline and with no account.",
+  "unFichierDeLaSauvegardeEstTrop": "a file in the backup is too big",
+  "unGrosLivreUnePageALa": "A big book, one page at a time: PDF, Word, text, Markdown or photographed pages — mark your pages as read and always pick up in the right place. Free, no account, offline.",
+  "unProblemeEstSurvenuAuDemarrage": "A problem occurred while starting.",
+  "unProblemeEstSurvenuReessaieTaProgression": "A problem occurred. Try again; your progress is intact.",
+  "uneImageDeEstCorrompueOuD": "an image in “{title}” is corrupted or in another format",
+  "unitGo": "GB",
+  "unitKo": "KB",
+  "unitMo": "MB",
+  "unitTo": "TB",
+  "unsupportedCsv": "this CSV file is not supported: convert it to .txt text or PDF",
+  "unsupportedDoc": "this old Word .doc file is not supported: convert it to .docx or PDF",
+  "unsupportedDocm": "this macro-enabled Word document is not accepted: save a .docx copy without macros, or a PDF",
+  "unsupportedEpub": "this EPUB book is not supported yet: PDF remains the recommended format for a book",
+  "unsupportedHeic": "this HEIC photo is not supported: convert it to JPG",
+  "unsupportedHeif": "this HEIF photo is not supported: convert it to JPG",
+  "unsupportedHtm": "this HTML file is not supported: save the page as PDF",
+  "unsupportedHtml": "this HTML file is not supported: save the page as PDF",
+  "unsupportedOdt": "this OpenDocument document is not supported yet: export it as PDF or .docx",
+  "unsupportedPpt": "this old .ppt presentation is not supported: convert it to PDF",
+  "unsupportedPptx": "this PowerPoint presentation is not supported: export it as PDF",
+  "unsupportedRtf": "this RTF file is not supported yet: convert it to PDF or text",
+  "unsupportedXls": "this Excel spreadsheet is not supported: export it as PDF to read it page by page",
+  "unsupportedXlsm": "this macro-enabled Excel spreadsheet is not accepted: export it as PDF",
+  "unsupportedXlsx": "this Excel spreadsheet is not supported: export it as PDF to read it page by page",
+  "verificationDeLaSauvegarde": "Checking the backup: {title}…",
+  "voirCarte": "See the book map",
+  "voirMesSignets": "📌 See my bookmarks",
+  "zoomInitial": "100%",
+  "zoomPercent": "{percent}%"
+};
+
 const LOCALES = {
   fr: { tag: 'fr-FR', dict: FR },
+  en: { tag: 'en-US', dict: EN },
 };
-let currentLocale = 'fr';
+/* Langue (v1.7.0) : choix manuel prioritaire, mémorisé en
+   lppp-lang. Au tout premier lancement seulement, la langue du
+   navigateur décide (en… → anglais, sinon français). Un lecteur
+   existant (trace d'usage antérieure sans choix de langue)
+   reste en français : pas de bascule surprise à la mise à jour.
+   Le script inline de index.html pose lang/dir avant le premier
+   rendu avec la même règle. Zéro suivi : rien n'est envoyé. */
+function initialLocale() {
+  try {
+    const stored = localStorage.getItem('lppp-lang');
+    if (stored === 'fr' || stored === 'en') return stored;
+    const priorUse = ['lppp-theme', 'lppp-install-help-dismissed',
+      'lppp-last-backup-at', 'lppp-last-complete-backup-at']
+      .some((key) => localStorage.getItem(key) !== null);
+    if (priorUse) return 'fr';
+  } catch (e) { /* stockage indisponible : détection seule */ }
+  const nav = (navigator.language || '').toLowerCase();
+  return nav.startsWith('en') ? 'en' : 'fr';
+}
+let currentLocale = initialLocale();
 let LOCALE_TAG = LOCALES[currentLocale].tag;
 
 function t(key, vars = {}) {
@@ -649,6 +1282,11 @@ function t(key, vars = {}) {
 
 function applyI18n(root = document) {
   document.documentElement.lang = currentLocale;
+  document.documentElement.dir = 'ltr';
+  const privacyLink = document.getElementById('privacy-link');
+  if (privacyLink) {
+    privacyLink.href = currentLocale === 'en' ? 'privacy-en.html' : 'privacy.html';
+  }
   root.querySelectorAll('[data-i18n]').forEach((el) => {
     el.textContent = t(el.dataset.i18n);
   });
@@ -1029,7 +1667,7 @@ const app = {
    4. sw.js       : CACHE_VERSION (incrémenter) + commentaire
    5. README.md   : section de la nouvelle version
    6. manifest.webmanifest : champ "version" s'il est présent */
-const APP_VERSION = 'v1.6.3';
+const APP_VERSION = 'v1.7.0';
 const MAX_PDF_BYTES = 300 * 1024 * 1024; // au-delà, le navigateur risque de refuser le stockage
 const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3];
 const ZOOM_MIN = ZOOM_STEPS[0];
@@ -1059,6 +1697,57 @@ function initTheme() {
   applyTheme(document.documentElement.dataset.theme || 'light', { persist: false });
   document.querySelectorAll('[data-theme-choice]').forEach((btn) => {
     btn.addEventListener('click', () => applyTheme(btn.dataset.themeChoice));
+  });
+}
+
+/* Bascule de langue (v1.7.0) : re-rend toutes les vues sans
+   toucher aux données — document ouvert, page courante,
+   progression, signets, session et révision sont conservés. */
+function installHelpKey() {
+  const ua = navigator.userAgent || '';
+  const isIos = /iPad|iPhone|iPod/.test(ua)
+    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isAndroid = /Android/i.test(ua);
+  const isChromeAndroid = isAndroid && /Chrome\//.test(ua) && !/EdgA|SamsungBrowser/.test(ua);
+  if (isIos) return 'installHelpIos';
+  if (isAndroid && !isChromeAndroid) return 'installHelpAndroidAutre';
+  if (!isAndroid) return 'installHelpDesktop';
+  return 'installHelpDefault';
+}
+function applyLanguage(lang, { persist = true, refresh = true } = {}) {
+  if (!LOCALES[lang]) lang = 'fr';
+  currentLocale = lang;
+  LOCALE_TAG = LOCALES[lang].tag;
+  document.documentElement.dataset.lang = lang;
+  applyI18n();
+  document.querySelectorAll('[data-lang-choice]').forEach((btn) => {
+    const active = btn.dataset.langChoice === lang;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
+  const helpText = $('install-help-text');
+  if (helpText) helpText.innerHTML = t(installHelpKey());
+  if (app.storagePersisted) {
+    $('storage-note').textContent = t('tesDocumentsTaProgressionEtTesSignets');
+  }
+  if (persist) {
+    try { localStorage.setItem('lppp-lang', lang); } catch (e) { /* stockage indisponible */ }
+  }
+  if (!refresh) return;
+  if (app.doc) {
+    $('goto-total').textContent = t('gotoSurTotal', { total: app.doc.numPages });
+    updateReaderUi();
+    updateSessionUi();
+    updateRevisionUi();
+    if (app.highlight) updateSearchBanner(app.highlight.count || 0);
+    if (!$('view-map').hidden) renderMap();
+  }
+  renderLibrary().catch(() => {});
+}
+function initLanguage() {
+  applyLanguage(currentLocale, { persist: false, refresh: false });
+  document.querySelectorAll('[data-lang-choice]').forEach((btn) => {
+    btn.addEventListener('click', () => applyLanguage(btn.dataset.langChoice));
   });
 }
 
@@ -5769,19 +6458,7 @@ function initInstallUi() {
   const standalone = window.matchMedia('(display-mode: standalone)').matches
     || window.navigator.standalone === true;
   if (standalone) return;
-  const ua = navigator.userAgent || '';
-  const isIos = /iPad|iPhone|iPod/.test(ua)
-    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  const isAndroid = /Android/i.test(ua);
-  const isChromeAndroid = isAndroid && /Chrome\//.test(ua) && !/EdgA|SamsungBrowser/.test(ua);
-  const text = $('install-help-text');
-  if (isIos) {
-    text.innerHTML = t('installHelpIos');
-  } else if (isAndroid && !isChromeAndroid) {
-    text.innerHTML = t('installHelpAndroidAutre');
-  } else if (!isAndroid) {
-    text.innerHTML = t('installHelpDesktop');
-  }
+  $('install-help-text').innerHTML = t(installHelpKey());
   let dismissed = false;
   try { dismissed = localStorage.getItem('lppp-install-help-dismissed') === '1'; } catch { /* ignore */ }
   if (!app.deferredInstall && !dismissed) {
@@ -6153,7 +6830,7 @@ function bindEvents() {
    ============================================================ */
 
 async function init() {
-  applyI18n();
+  initLanguage();
   $('app-version').textContent = APP_VERSION;
   initTheme();
   bindEvents();
@@ -6193,6 +6870,7 @@ async function init() {
   if (navigator.storage && navigator.storage.persist) {
     const persisted = await navigator.storage.persist().catch(() => false);
     if (persisted) {
+      app.storagePersisted = true;
       $('storage-note').textContent =
         t('tesDocumentsTaProgressionEtTesSignets');
     }

@@ -23,6 +23,7 @@ check('en-tête app.js', app.split('\n')[0].includes(version));
 check('index.html #app-version',
   html.includes(`id="app-version">${version}<`));
 check('privacy.html pied de page', read('privacy.html').includes(`· ${version} ·`));
+check('privacy-en.html pied de page', read('privacy-en.html').includes(`· ${version} ·`));
 const sw = read('sw.js');
 check('sw.js commentaire CACHE_VERSION', sw.includes(`// ${version} `));
 check('README section de version', read('README.md').includes(version));
@@ -71,7 +72,7 @@ for (const m of appNoDict.matchAll(/\bt\(\w+ \? '(\w+)' : '(\w+)'/g)) {
 for (const m of appNoDict.matchAll(/\bplural\([^,]+, '(\w+)'\)/g)) {
   use('plural' + m[1][0].toUpperCase() + m[1].slice(1), 'plural()');
 }
-for (const m of appNoDict.matchAll(/'(format\w+|unsupported\w+|module\w+|unit\w+)'/g)) {
+for (const m of appNoDict.matchAll(/'(format\w+|unsupported\w+|module\w+|unit\w+|installHelp\w+)'/g)) {
   use(m[1], 'registre app.js');
 }
 use('formatDocument', 'formatLabel() repli');

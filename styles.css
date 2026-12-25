@@ -290,6 +290,10 @@ h3 { margin-top: 0; }
   touch-action: manipulation;
 }
 .tool-btn span { font-weight: 600; color: var(--muted); }
+/* Anglais v1.7.0 : « Bookmarks » est plus long que « Signets » ;
+   police des outils légèrement réduite pour éviter la coupure
+   en plein mot sur mobile. Le français ne change pas. */
+html[lang="en"] .tool-btn { font-size: 0.68rem; }
 .tool-btn:active { background: var(--green-soft); }
 .tool-btn[aria-pressed="true"] {
   background: var(--banner-bg); border-color: var(--gold); color: var(--banner-ink); font-weight: 700;
@@ -753,6 +757,7 @@ dialog input[type="number"] {
 }
 .theme-segmented .chip.active { background: var(--green); color: #fff; }
 .library-theme { margin: 0 0 14px; }
+.library-lang { margin-top: -8px; }
 .library-theme .theme-segmented { margin-left: 0; }
 :root[data-theme="night"] body.immersive .reader-stage,
 :root[data-theme="night"] .reader-stage:fullscreen { background: #060f0d; }

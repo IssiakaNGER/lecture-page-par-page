@@ -10,7 +10,7 @@ const server=http.createServer((req,res)=>{let p=decodeURIComponent(new URL(req.
  res.writeHead(200,{'Content-Type':mime[path.extname(f)]||'application/octet-stream','Cache-Control':'no-store'}); fs.createReadStream(f).pipe(res);});
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const BASE=`http://127.0.0.1:${server.address().port}/`;
-const browser=await puppeteer.launch({executablePath:CHROME,headless:'new',args:['--no-sandbox','--disable-dev-shm-usage']});
+const browser=await puppeteer.launch({executablePath:CHROME,headless:'new',args:['--no-sandbox','--disable-dev-shm-usage','--lang=fr-FR']});
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const shaA=crypto.createHash('sha256').update(fs.readFileSync('tests/fixtures/livre-a.pdf')).digest('hex');
 const shaB=crypto.createHash('sha256').update(fs.readFileSync('tests/fixtures/livre-b.pdf')).digest('hex');
@@ -18,6 +18,12 @@ console.log('shaA',shaA.slice(0,12),'shaB',shaB.slice(0,12));
 
 async function newPage(ctx){
   const page=await ctx.newPage(); const errors=[];
+  // Suites gardées en français (v1.7.0) : navigateur fr-FR par
+  // défaut ; le contexte 23 surcharge navigator.language par page.
+  await page.evaluateOnNewDocument(()=>{
+    Object.defineProperty(navigator,'language',{get:()=>'fr-FR',configurable:true});
+    Object.defineProperty(navigator,'languages',{get:()=>['fr-FR','fr'],configurable:true});
+  });
   page.on('console',m=>{if(m.type()==='error')errors.push(m.text());});
   page.on('pageerror',e=>errors.push(String(e)));
   await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
@@ -3094,6 +3100,234 @@ const idbDocs=(page)=>page.evaluate(()=>new Promise((res,rej)=>{
       &&rd.actionBtns.every(b=>b.sw<=b.cw+2&&b.h>=44),
       JSON.stringify(rd));
     check(`contexte22 ${w}/${fs_}% zéro erreur console`,errors.length===0,errors.join('|'));
+    await ctx.close();
+  }
+}
+
+
+// ===== Contexte 23 : interface anglaise v1.7.0 =====
+{
+  const setNavLang = (page, lang, extra) => page.evaluateOnNewDocument((l, ex) => {
+    Object.defineProperty(navigator, 'language', { get: () => l, configurable: true });
+    Object.defineProperty(navigator, 'languages', { get: () => [l], configurable: true });
+    if (ex) { try { localStorage.setItem(ex[0], ex[1]); } catch (e) {} }
+  }, lang, extra || null);
+  const langState = (page) => page.evaluate(() => ({
+    htmlLang: document.documentElement.lang,
+    dir: document.documentElement.dir,
+    tagline: document.querySelector('.app-header p')?.textContent || '',
+    title: document.title,
+    active: document.querySelector('[data-lang-choice].active')?.dataset.langChoice,
+    stored: localStorage.getItem('lppp-lang'),
+    privacyHref: document.querySelector('#privacy-link')?.getAttribute('href'),
+  }));
+
+  // 23a. Premier lancement, navigateur anglais -> anglais
+  {
+    const ctx = await browser.createBrowserContext(); const { page, errors } = await newPage(ctx);
+    await setNavLang(page, 'en-US');
+    await page.goto(BASE, { waitUntil: 'networkidle0' }); await sleep(500);
+    let st = await langState(page);
+    check('v1.7.0 premier lancement navigateur en -> anglais',
+      st.htmlLang === 'en' && st.dir === 'ltr' && st.active === 'en'
+      && st.tagline.includes('one page at a time') && st.title.includes('one page at a time')
+      && st.privacyHref === 'privacy-en.html', JSON.stringify(st));
+    check('v1.7.0 détection non persistée comme choix manuel', st.stored === null, JSON.stringify(st));
+    // choix manuel français prioritaire + persistance
+    await page.evaluate(() => document.querySelector('[data-lang-choice="fr"]').click());
+    await sleep(600); st = await langState(page);
+    check('v1.7.0 bascule manuelle vers français',
+      st.htmlLang === 'fr' && st.active === 'fr' && st.stored === 'fr'
+      && st.tagline.includes('une page à la fois') && st.privacyHref === 'privacy.html',
+      JSON.stringify(st));
+    await page.reload({ waitUntil: 'networkidle0' }); await sleep(500); st = await langState(page);
+    check('v1.7.0 choix français persisté malgré navigateur en',
+      st.htmlLang === 'fr' && st.active === 'fr', JSON.stringify(st));
+    await page.evaluate(() => document.querySelector('[data-lang-choice="en"]').click());
+    await sleep(600);
+    await page.reload({ waitUntil: 'networkidle0' }); await sleep(500); st = await langState(page);
+    check('v1.7.0 choix anglais persisté après rechargement',
+      st.htmlLang === 'en' && st.active === 'en' && st.stored === 'en', JSON.stringify(st));
+    check('contexte23a zéro erreur console', errors.length === 0, errors.join('|'));
+    await ctx.close();
+  }
+  // 23b. Premier lancement non-anglais -> français ; lecteur existant -> français
+  for (const [nav, extra, label] of [
+    ['fr-FR', null, 'navigateur fr'],
+    ['de-DE', null, 'navigateur de (repli)'],
+    ['en-US', ['lppp-theme', 'night'], 'lecteur existant navigateur en'],
+  ]) {
+    const ctx = await browser.createBrowserContext(); const { page, errors } = await newPage(ctx);
+    await setNavLang(page, nav, extra);
+    await page.goto(BASE, { waitUntil: 'networkidle0' }); await sleep(500);
+    const st = await langState(page);
+    check(`v1.7.0 premier lancement ${label} -> français`,
+      st.htmlLang === 'fr' && st.active === 'fr', JSON.stringify(st));
+    check(`contexte23b ${label} zéro erreur console`, errors.length === 0, errors.join('|'));
+    await ctx.close();
+  }
+
+  // 23c. Bascule sans perdre document, progression, signets, position
+  //      + libellés clés, dates/poids/pluriels en-US, audit anti-français
+  {
+    const ctx = await browser.createBrowserContext(); const { page, errors } = await newPage(ctx);
+    await setNavLang(page, 'fr-FR');
+    await page.goto(BASE, { waitUntil: 'networkidle0' });
+    const input = await page.$('#file-input');
+    await input.uploadFile('tests/fixtures/protocole.pdf');
+    await page.waitForFunction(() => document.querySelectorAll('.doc-card').length === 1, { timeout: 15000 });
+    await page.evaluate(() => document.querySelector('.btn-resume').click());
+    await page.waitForFunction(() => !document.querySelector('#view-reader').hidden, { timeout: 15000 });
+    await sleep(800);
+    await page.click('#btn-mark-read'); await sleep(700);   // page 1 lue -> page 2
+    await page.click('#btn-bookmark-page'); await sleep(400);
+    await page.type('#bookmark-name', 'Repère');
+    await page.$$eval('#dialog-bookmark button', els => els.find(b => b.value === 'save').click());
+    await sleep(600);
+    const before = await page.evaluate(() => ({
+      page: document.querySelector('#goto-input').value,
+      bookmarks: document.querySelector('#bookmark-count').textContent,
+    }));
+    await page.click('#btn-back-library'); await sleep(600);
+    // date de sauvegarde connue pour le format en-US
+    await page.evaluate(() => localStorage.setItem('lppp-last-backup-at',
+      String(new Date('2026-12-25T10:00:00').getTime())));
+    await page.evaluate(() => document.querySelector('[data-lang-choice="en"]').click());
+    await sleep(900);
+    const lib = await page.evaluate(() => ({
+      text: document.querySelector('#view-library').innerText,
+      card: document.querySelector('.doc-card')?.innerText || '',
+      backupLast: document.querySelector('#backup-last').textContent,
+      storage: document.querySelector('#storage-usage-total')?.textContent || '',
+    }));
+    check('v1.7.0 bibliothèque anglaise (libellés clés)',
+      lib.text.includes('Language') && lib.text.includes('Display')
+      && lib.text.includes('Add a document') && lib.text.includes('Backup')
+      && lib.text.includes('Privacy'), lib.text.slice(0, 300));
+    check('v1.7.0 carte document anglaise + progression conservée',
+      /1 page read/.test(lib.card) && /Resume/.test(lib.card), lib.card);
+    check('v1.7.0 date de sauvegarde au format en-US',
+      /December 25, 2026/.test(lib.backupLast), lib.backupLast);
+    check('v1.7.0 poids en KB/MB (pas Ko/Mo)',
+      !/\b(Ko|Mo|Go)\b/.test(lib.storage), lib.storage);
+    await page.evaluate(() => document.querySelector('.btn-resume').click());
+    await page.waitForFunction(() => !document.querySelector('#view-reader').hidden, { timeout: 15000 });
+    await sleep(800);
+    const rd = await page.evaluate(() => ({
+      text: document.querySelector('#view-reader').innerText,
+      page: document.querySelector('#goto-input').value,
+      bookmarks: document.querySelector('#bookmark-count').textContent,
+      mark: document.querySelector('#btn-mark-read').textContent,
+    }));
+    check('v1.7.0 lecteur anglais, même page et même signet après bascule',
+      rd.page === before.page && rd.bookmarks === before.bookmarks
+      && rd.mark.includes('Mark as read') && rd.text.includes('Short session')
+      && rd.text.includes('Contents') && rd.text.includes('Bookmarks'),
+      JSON.stringify({ page: rd.page, before, mark: rd.mark }));
+    // carte + dialogue signets en anglais
+    await page.click('#btn-open-map'); await sleep(600);
+    const mapText = await page.$eval('#view-map', e => e.innerText);
+    check('v1.7.0 carte anglaise', /Read \(/.test(mapText) && /To reread/.test(mapText)
+      && /To read/.test(mapText), mapText.slice(0, 200));
+    await page.click('#btn-map-back'); await sleep(700);
+    await page.click('#btn-bookmarks'); await sleep(600);
+    const dlg = await page.$eval('#dialog-reference', e => e.innerText);
+    check('v1.7.0 dialogue signets anglais + pluriel one',
+      dlg.includes('Bookmarks') && /1 bookmark in this document/.test(dlg), dlg.slice(0, 200));
+    await page.evaluate(() => document.querySelector('#dialog-reference').close());
+    await sleep(300);
+    // audit systématique : aucun marqueur français sur les écrans principaux
+    const audit = await page.evaluate(() => {
+      const fr = ['Bibliothèque', 'Reprendre', 'Marquer comme', 'Signets',
+        'Sauvegarde', 'Confidentialité', 'Affichage', 'Petite session',
+        'Sommaire', 'à relire', 'pages lues', 'Ajouter un document',
+        'Partager', 'Fermer', 'Précédente', 'Suivante', 'Exporter',
+        'Dernière sauvegarde', 'Aucune sauvegarde', 'pages restantes'];
+      const found = [];
+      for (const el of document.querySelectorAll('body *')) {
+        if (el.children.length) continue;
+        const txt = (el.textContent || '').trim();
+        const aria = el.getAttribute && (el.getAttribute('aria-label') || '');
+        for (const w of fr) {
+          if (txt.includes(w) || aria.includes(w)) found.push(w + ' :: ' + (txt || aria).slice(0, 60));
+        }
+      }
+      return found;
+    });
+    check('v1.7.0 aucun texte français résiduel (écrans principaux, EN)',
+      audit.length === 0, audit.join(' ; '));
+    // confidentialité anglaise servie par le lien
+    const href = await page.$eval('#privacy-link', e => e.getAttribute('href'));
+    await page.goto(BASE + href, { waitUntil: 'networkidle0' });
+    const priv = await page.evaluate(() => ({
+      lang: document.documentElement.lang,
+      text: document.body.innerText.slice(0, 400),
+      footer: document.querySelector('footer').textContent,
+    }));
+    check('v1.7.0 confidentialité anglaise (lang, contenu, version, date)',
+      priv.lang === 'en' && priv.text.includes('Privacy')
+      && priv.text.includes('sends no data')
+      && priv.footer.includes('v1.7.0') && priv.footer.includes('December 25, 2026'),
+      JSON.stringify(priv));
+    check('contexte23c zéro erreur console', errors.length === 0, errors.join('|'));
+    await ctx.close();
+  }
+
+  // 23d. Matrice d'affichage anglaise mesurée :
+  // 320/360/390/1440 px × polices 100/125/150 % × Clair/Sépia/Nuit,
+  // bibliothèque + lecteur + avis empilés, débordement/chevauchement 0.
+  {
+    const ctx = await browser.createBrowserContext(); const { page, errors } = await newPage(ctx);
+    await setNavLang(page, 'en-US', ['lppp-lang', 'en']);
+    await page.goto(BASE, { waitUntil: 'networkidle0' });
+    const input = await page.$('#file-input');
+    await input.uploadFile('tests/fixtures/protocole.pdf');
+    await page.waitForFunction(() => document.querySelectorAll('.doc-card').length === 1, { timeout: 15000 });
+    const measure = () => page.evaluate(() => {
+      const over = document.documentElement.scrollWidth - innerWidth;
+      const bad = [...document.querySelectorAll('#view-library .btn, #view-library .chip, #view-reader .btn, #view-reader .chip, .tool-btn')]
+        .filter(el => el.offsetParent !== null && el.scrollWidth > el.clientWidth + 2)
+        .map(el => (el.textContent || '').trim().slice(0, 40));
+      const toast = document.querySelector('#toast').getBoundingClientRect();
+      const upd = document.querySelector('#update-toast').getBoundingClientRect();
+      const overlap = toast.height > 0 && upd.height > 0
+        && toast.top < upd.bottom - 1 && upd.top < toast.bottom - 1
+        && toast.left < upd.right - 1 && upd.left < toast.right - 1;
+      return { over, bad, overlap };
+    });
+    for (const w of [320, 360, 390, 1440]) {
+      for (const fs_ of [100, 125, 150]) {
+        for (const theme of ['light', 'sepia', 'night']) {
+          await page.setViewport({ width: w, height: w > 900 ? 900 : 740, isMobile: w <= 900, hasTouch: w <= 900 });
+          await page.evaluate((f, th) => {
+            document.documentElement.style.fontSize = f + '%';
+            document.documentElement.dataset.theme = th;
+            const t = document.querySelector('#toast');
+            t.textContent = 'Page 2 marked as read. Happy reading!';
+            t.hidden = false;
+            document.querySelector('#update-toast').hidden = false;
+          }, fs_, theme);
+          await sleep(160);
+          const lib = await measure();
+          check(`v1.7.0 matrice EN bibliothèque ${w}px police ${fs_}% ${theme}`,
+            lib.over <= 1 && lib.bad.length === 0 && !lib.overlap, JSON.stringify(lib));
+          await page.evaluate(() => document.querySelector('.btn-resume').click());
+          await page.waitForFunction(() => !document.querySelector('#view-reader').hidden, { timeout: 15000 });
+          await sleep(350);
+          const rd = await measure();
+          check(`v1.7.0 matrice EN lecteur ${w}px police ${fs_}% ${theme}`,
+            rd.over <= 1 && rd.bad.length === 0 && !rd.overlap, JSON.stringify(rd));
+          await page.evaluate(() => document.querySelector('#btn-back-library').click());
+          await sleep(250);
+        }
+      }
+    }
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '';
+      document.querySelector('#toast').hidden = true;
+      document.querySelector('#update-toast').hidden = true;
+    });
+    check('contexte23d zéro erreur console', errors.length === 0, errors.join('|'));
     await ctx.close();
   }
 }

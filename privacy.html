@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#075e54">
+  <meta name="description" content="Confidentialité de Lecture page par page : aucune donnée envoyée, tes livres et ta progression restent sur ton appareil.">
+  <title>Confidentialité — Lecture page par page</title>
+  <link rel="icon" href="icons/icon-192.png" type="image/png">
+  <style>
+    :root { --green:#075e54; --cream:#faf7f0; --ink:#1d2a27; --muted:#4f6059; --border:#e2ddd0; }
+    * { box-sizing: border-box; }
+    body { margin:0; background:var(--cream); color:var(--ink);
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    main { max-width: 720px; margin: 0 auto; padding: 24px 18px 48px; line-height: 1.65; }
+    h1 { color: var(--green); font-size: 1.5rem; }
+    h2 { color: var(--green); font-size: 1.1rem; margin-top: 28px; }
+    a { color: var(--green); font-weight: 600; }
+    .back { display:inline-block; margin-bottom: 8px; }
+    .card { background:#fff; border:1px solid var(--border); border-radius:16px; padding:16px 18px; }
+    footer { color: var(--muted); font-size: .9rem; margin-top: 36px; }
+  </style>
+</head>
+<body>
+<main>
+  <a class="back" href="./">‹ Retour à l'application</a> · <a href="privacy-en.html">English version</a>
+  <h1>Confidentialité</h1>
+  <div class="card">
+    <p><strong>En résumé : cette application n'envoie aucune donnée.</strong>
+    Il n'y a ni compte, ni serveur de données, ni publicité, ni suivi,
+    ni statistiques d'utilisation.</p>
+  </div>
+
+  <h2>Ce qui est stocké, et où</h2>
+  <p>Les documents que tu importes (PDF, Word, texte, Markdown, images de pages), leurs pages de lecture quand le format en produit, ta progression (pages lues, à relire,
+  dernière page) et tes signets nommés sont stockés <strong>uniquement sur ton appareil</strong>,
+  dans la base locale de ton navigateur (IndexedDB). Ils ne sont jamais
+  transmis à l'auteur de l'application ni à un tiers. Ta préférence
+  d'affichage (Clair, Sépia ou Nuit), ta préférence de langue
+  (français ou anglais), la date de ta dernière
+  sauvegarde et le nombre de pages marquées et de signets au moment
+  de cet export (pour te rappeler d'en refaire une quand ta
+  progression a bien avancé) sont aussi mémorisés localement, sur
+  ton appareil.
+  L'espace utilisé affiché dans la bibliothèque est estimé localement
+  par ton navigateur ; ce calcul n'envoie rien.</p>
+
+  <h2>Ce qui est hébergé en ligne</h2>
+  <p>Seul le <strong>code</strong> de l'application est hébergé, sur
+  GitHub Pages, pour que ton navigateur puisse le télécharger et
+  l'installer. Tes livres n'y sont pas. Comme pour tout site web,
+  l'hébergeur peut voir les requêtes techniques de téléchargement du
+  code ; l'application elle-même ne lui envoie rien d'autre.</p>
+
+  <h2>Recherche dans un document</h2>
+  <p>La recherche plein texte se fait <strong>entièrement sur ton
+  appareil</strong>. Pour un PDF, le texte extrait pour indexer le
+  document reste en mémoire le temps de la consultation. Pour les
+  formats convertis (texte, Markdown, Word), les pages de lecture
+  produites à l'import sont stockées localement, comme le document
+  lui-même, pour rouvrir le livre hors ligne. Rien n'est envoyé où
+  que ce soit. Les signets, eux, sont stockés localement comme ta
+  progression.</p>
+  <p>La conversion Markdown/Word se fait entièrement sur ton appareil.
+  Les modules de conversion font partie du code de l'application et
+  sont chargés seulement à l'import du format concerné ; aucun
+  document ne leur est transmis à distance. Les ressources externes
+  contenues dans un document (images ou liens distants) ne sont
+  jamais chargées automatiquement.</p>
+
+  <h2>Sauvegardes</h2>
+  <p>La fonction « Exporter la progression » crée un petit fichier JSON
+  sur ton appareil, sans les documents, avec tes pages marquées, tes signets, le format et l'empreinte numérique (SHA-256) de chaque document, calculée sur ton appareil pour rattacher la progression au bon document lors d'une restauration. C'est toi qui choisis où le conserver
+  et avec qui le partager. L'import lit ce fichier localement.</p>
+  <p>La fonction « Exporter une sauvegarde complète » crée, seulement si tu
+  la demandes, un fichier ZIP contenant les documents que tu choisis,
+  avec leur progression et leurs signets. <strong>Ce fichier contient tes
+  documents eux-mêmes, en clair, sans mot de passe</strong> : garde-le en
+  lieu sûr, comme les documents originaux. Il est créé entièrement sur ton
+  appareil, sans aucun envoi, et sa restauration se fait aussi localement.
+  Les dates de tes dernières sauvegardes sont mémorisées localement.</p>
+
+  <h2>Effacer tes données</h2>
+  <p>Supprimer un document dans l'application efface le document, ses pages de lecture, sa
+  progression et ses signets de l'appareil. Effacer les données du site dans les
+  réglages du navigateur, ou désinstaller l'application, efface
+  <strong>tous</strong> les livres, toute la progression et tous les signets. Pense à
+  exporter une sauvegarde (progression ou complète) avant de changer de téléphone.</p>
+
+  <h2>Code source</h2>
+  <p>L'application est open source (licence MIT) : tu peux vérifier
+  toi-même ce qu'elle fait sur
+  <a href="https://github.com/IssiakaNGER/lecture-page-par-page">GitHub</a>.</p>
+
+  <footer>Lecture page par page · v1.7.0 · Dernière mise à jour : 25 décembre 2026.</footer>
+</main>
+</body>
+</html>

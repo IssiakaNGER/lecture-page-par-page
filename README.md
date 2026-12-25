@@ -1,5 +1,20 @@
 # Lecture page par page 📖
 
+**One big book, one page at a time.**
+
+*Lecture page par page* ("reading, page by page") is a free, installable
+reading app that works 100% offline. Add a big document — a PDF, a Word
+file, a text or Markdown file, or page images — and it serves it to you
+**one page at a time**: mark each page as **read**, and the app always
+brings you back to the **first unread page**, even weeks later. Named
+bookmarks, full-text search on your device, small sessions of 1, 3 or
+5 pages for journeys and free moments, and Light, Sepia and Night modes.
+No account, no advertising, no tracking: your documents and your
+progress stay only on your device. The interface is available in French
+and English; the documentation below is in French.
+
+👉 **Try it / install it: https://issiakanger.github.io/lecture-page-par-page/**
+
 **Un gros livre, une page à la fois.**
 
 Tu as un gros document — un Tafsir en PDF, un manuel, un cours Word, un roman de 800 pages — et tu
@@ -49,8 +64,35 @@ la marques comme **lue**, et l'application te ramène toujours à la
 - **Modes Clair, Sépia et Nuit** : interface et page teintées en
   douceur pour lire le soir sans éblouissement ; préférence mémorisée
   sur l'appareil.
+- **Langues** : interface en **français et en anglais**, choix
+  explicite « Français / English » dans la bibliothèque, préférence
+  mémorisée sur l'appareil.
 - **Hors ligne complet** après la première visite, **aucun compte**,
   aucune publicité, aucun suivi.
+
+## Interface en anglais v1.7.0
+
+- **L'application parle anglais** : toute l'interface — bibliothèque,
+  lecteur, carte, dialogues, avis, erreurs — est maintenant disponible
+  en français et en anglais, à partir des deux dictionnaires dont la
+  parité des clés est contrôlée automatiquement avant chaque
+  déploiement. Les libellés français ne changent pas d'un mot.
+- **Choix de langue explicite** : « Français / English » dans la
+  bibliothèque, libellés en toutes lettres ; la préférence est
+  mémorisée localement, sur l'appareil, comme le mode Clair / Sépia /
+  Nuit. Au tout premier lancement, la langue du navigateur décide
+  (anglais si elle est en anglais, français sinon) ; un lecteur
+  existant reste en français, sans bascule surprise. Aucun envoi,
+  aucun compte, aucun suivi : changer de langue ne fait rien sortir
+  de l'appareil, et ne perd ni le document ouvert, ni la progression,
+  ni les signets.
+- **Page Confidentialité en anglais** : la page qui explique ce qui
+  reste sur l'appareil existe maintenant dans les deux langues, avec
+  la mention de la préférence de langue parmi les préférences
+  mémorisées localement.
+- **Aucun changement de données** : documents, progression, signets et
+  sauvegardes sont inchangés ; une sauvegarde faite en français se
+  restaure en anglais, et inversement.
 
 ## Textes en dictionnaire v1.6.3
 

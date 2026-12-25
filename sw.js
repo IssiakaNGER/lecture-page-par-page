@@ -6,7 +6,7 @@
 // sont purgés : l'origine est partagée avec d'autres projets.
 // Pour publier une mise à jour : augmenter CACHE_VERSION ci-dessous.
 
-const CACHE_VERSION = 'lppp-v28'; // v1.6.3 extraction des textes (dictionnaire français, aucun changement visible)
+const CACHE_VERSION = 'lppp-v29'; // v1.7.0 interface en anglais (choix Français / English)
 const RUNTIME_CACHE = 'lppp-runtime-v1';
 
 const PRECACHE = [
@@ -16,6 +16,7 @@ const PRECACHE = [
   './app.js',
   './manifest.webmanifest',
   './privacy.html',
+  './privacy-en.html',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon-maskable-512.png',
@@ -60,8 +61,10 @@ self.addEventListener('fetch', (event) => {
   // Navigation : réseau d'abord (pour recevoir les mises à jour),
   // sinon la page en cache (hors ligne ou erreur serveur).
   if (request.mode === 'navigate') {
+    const isPrivacyEn = url.pathname.endsWith('/privacy-en.html');
     const isPrivacy = url.pathname.endsWith('/privacy.html');
-    const fallback = isPrivacy ? './privacy.html' : './index.html';
+    const fallback = isPrivacyEn ? './privacy-en.html'
+      : isPrivacy ? './privacy.html' : './index.html';
     event.respondWith(
       fetch(request)
         .then((response) => {
