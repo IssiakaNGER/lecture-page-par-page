@@ -19,6 +19,10 @@ jobs:
     name: Tests de non-régression
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      # Fuseau des lecteurs (le robot est en UTC par défaut) :
+      # les tests de dates de sauvegarde doivent voir le même jour.
+      TZ: Europe/Paris
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -97,15 +101,28 @@ jobs:
         run: |
           VERSION=$(grep -o "const APP_VERSION = 'v[0-9.]*'" app.js | grep -o "v[0-9.]*")
           echo "Version testée : $VERSION"
+          set +e
           CHROME="$CHROME" ROOT="$PWD" LABEL=ci EXPECT_VERSION="$VERSION" \
-            EXPECT_SHA=1 EXPECT_DESKTOP=1 node tests/e2e.mjs
+            EXPECT_SHA=1 EXPECT_DESKTOP=1 node tests/e2e.mjs 2>&1 | tee /tmp/e2e.log
+          code=${PIPESTATUS[0]}
+          grep -E '^FAIL|^Échecs' /tmp/e2e.log | head -20 | while IFS= read -r line; do
+            echo "::error::${line//%/%25}"
+          done
+          exit $code
       - name: Tests ciblés
         working-directory: _site
         env:
           CHROME: ${{ steps.setup-chrome.outputs.chrome-path }}
         # OLD_ROOT = même version : la montée depuis la version
         # précédente reste vérifiée en local avant chaque publication.
-        run: CHROME="$CHROME" ROOT="$PWD" OLD_ROOT="$PWD" node tests/targeted.mjs
+        run: |
+          set +e
+          CHROME="$CHROME" ROOT="$PWD" OLD_ROOT="$PWD" node tests/targeted.mjs 2>&1 | tee /tmp/targeted.log
+          code=${PIPESTATUS[0]}
+          grep -E '^FAIL|^Échecs' /tmp/targeted.log | head -20 | while IFS= read -r line; do
+            echo "::error::${line//%/%25}"
+          done
+          exit $code
 
   deploy:
     needs: test
